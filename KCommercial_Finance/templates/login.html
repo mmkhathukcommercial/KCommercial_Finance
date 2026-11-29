@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Sign In | KCommercial (Pty) Ltd</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+</head>
+<body>
+
+    <!-- Login Container -->
+    <div class="login-container">
+
+        <!-- Login Card -->
+        <div class="login-card">
+
+            <!-- Login Header -->
+            <div class="login-header">
+                <h2>KCommercial (Pty) Ltd</h2>
+                <p>Welcome Back</p>
+                <p>Sign in to access your account.</p>
+            </div>
+
+            <!-- Login Form -->
+            <form class="login-form" action="{{ url_for('login') }}" method="POST">
+
+                <label for="email">Email Address</label>
+                <input
+                    type="email"
+                    id="email"
+                    name="email"
+                    placeholder="Enter your email address"
+                    required
+                >
+
+                <label for="password">Password</label>
+                <input
+                    type="password"
+                    id="password"
+                    name="password"
+                    placeholder="Enter your password"
+                    required
+                >
+
+                <!-- Forgot Password -->
+                <a href="{{ url_for('forgot_password') }}" class="forgot-password">
+                    Forgot Password?
+                </a>
+
+                <!-- Sign In Button -->
+                <button type="submit" class="login-btn">
+                    Sign In
+                </button>
+
+            </form>
+
+            <!-- Register Link -->
+            <div class="register-link">
+                Don't have an account?
+                <a href="{{ url_for('register') }}">Create Account</a>
+            </div>
+
+            <!-- Back to Home Link -->
+            <a href="{{ url_for('home') }}" class="home-link">
+                Back to Home
+            </a>
+
+        </div>
+    </div>
+
+</body>
+</html>
