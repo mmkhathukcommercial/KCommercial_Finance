@@ -1,0 +1,563 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>KCommercial (Pty) Ltd | Accounting, Payroll & Tax</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+
+<body>
+
+    <header class="header">
+        <div class="logo">
+            <a href="{{ url_for('home') }}">KCommercial (Pty) Ltd</a>
+        </div>
+
+        <nav class="nav">
+            <a href="#roles">Who We Serve</a>
+            <a href="#features">Features</a>
+            <a href="#tax">Tax Services</a>
+            <a href="#marketplace">Marketplace</a>
+            <a href="#security">Security</a>
+            <a href="#contact">Contact</a>
+        </nav>
+
+        <div class="header-buttons">
+            <a href="{{ url_for('login') }}" class="btn-secondary">Sign In</a>
+            <a href="{{ url_for('register') }}" class="btn-primary">Create Account</a>
+        </div>
+    </header>
+
+
+    <main>
+
+        <!-- Hero Section -->
+
+        <section class="hero">
+
+            <div class="hero-content">
+
+                <span class="hero-label">BUSINESS MANAGEMENT PLATFORM</span>
+
+                <h1>Books, payroll and tax, in one place.</h1>
+
+                <p>
+                    Manage your business finances, employees, bookkeeping
+                    and tax compliance through one platform.
+                    Everything you need to manage your business in one place.
+                </p>
+
+            </div>
+
+
+            <!-- Financial Dashboard -->
+
+            <div class="hero-dashboard">
+
+                <div class="dashboard-heading">
+                    <div>
+                        <h3>Financial Overview</h3>
+                        <p>Illustrative business figures</p>
+                    </div>
+
+                    <span class="dashboard-icon">↗</span>
+                </div>
+
+
+                <div class="dashboard-summary">
+
+                    <div class="summary-card">
+                        <span>Total Income</span>
+                        <h3>R125,000</h3>
+                        <small>Monthly overview</small>
+                    </div>
+
+                    <div class="summary-card">
+                        <span>Total Expenses</span>
+                        <h3>R48,500</h3>
+                        <small>Monthly overview</small>
+                    </div>
+
+                </div>
+
+
+                <div class="chart-container">
+
+                    <h4>Income vs Expenses</h4>
+
+                    <div class="chart">
+
+                        <div class="chart-column">
+                            <div class="bar income" style="height:75%"></div>
+                            <div class="bar expense" style="height:35%"></div>
+                            <span>Jan</span>
+                        </div>
+
+                        <div class="chart-column">
+                            <div class="bar income" style="height:90%"></div>
+                            <div class="bar expense" style="height:45%"></div>
+                            <span>Feb</span>
+                        </div>
+
+                        <div class="chart-column">
+                            <div class="bar income" style="height:65%"></div>
+                            <div class="bar expense" style="height:30%"></div>
+                            <span>Mar</span>
+                        </div>
+
+                        <div class="chart-column">
+                            <div class="bar income" style="height:100%"></div>
+                            <div class="bar expense" style="height:50%"></div>
+                            <span>Apr</span>
+                        </div>
+
+                        <div class="chart-column">
+                            <div class="bar income" style="height:80%"></div>
+                            <div class="bar expense" style="height:40%"></div>
+                            <span>May</span>
+                        </div>
+
+                        <div class="chart-column">
+                            <div class="bar income" style="height:95%"></div>
+                            <div class="bar expense" style="height:38%"></div>
+                            <span>Jun</span>
+                        </div>
+
+                    </div>
+
+
+                    <div class="chart-legend">
+                        <span>
+                            <i class="legend-income"></i>
+                            Income
+                        </span>
+
+                        <span>
+                            <i class="legend-expense"></i>
+                            Expenses
+                        </span>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- Roles Section -->
+
+        <section class="section" id="roles">
+
+            <div class="section-heading">
+                <span class="section-label">WHO WE SERVE</span>
+                <h2>One platform for different users</h2>
+
+                <p>
+                    Whether you own a business, manage finances,
+                    work for a company or need personal tax assistance,
+                    the platform provides tools for your needs.
+                </p>
+            </div>
+
+
+            <div class="roles-grid">
+
+                <div class="role-card">
+                    <h3>Business Owners</h3>
+
+                    <p>
+                        Manage business finances, cashbooks, invoices,
+                        expenses, employees, payroll and financial reports.
+                    </p>
+                </div>
+
+
+                <div class="role-card">
+                    <h3>Accountants / Bookkeepers</h3>
+
+                    <p>
+                        Manage bookkeeping, cashbooks, general ledgers,
+                        reconciliations and financial statements for
+                        authorised client businesses.
+                    </p>
+                </div>
+
+
+                <div class="role-card">
+                    <h3>Employees</h3>
+
+                    <p>
+                        Access payslips, leave information, employment
+                        details and other services provided by your employer.
+                    </p>
+                </div>
+
+
+                <div class="role-card">
+                    <h3>Individual Taxpayers</h3>
+
+                    <p>
+                        Manage personal tax affairs, tax status,
+                        document requests and compliance guidance.
+                    </p>
+                </div>
+
+
+                <div class="role-card">
+                    <h3>Service Providers</h3>
+
+                    <p>
+                        Create a professional profile, advertise services,
+                        receive enquiries and manage bookings.
+                    </p>
+                </div>
+
+            </div>
+
+
+            <p class="section-note">
+                Platform Administrator accounts are managed internally.
+                Employees are added or invited by their business administrators.
+            </p>
+
+        </section>
+
+
+        <!-- Features Section -->
+
+        <section class="section alternate-section" id="features">
+
+            <div class="section-heading">
+                <span class="section-label">PLATFORM FEATURES</span>
+                <h2>Everything your business needs</h2>
+
+                <p>
+                    A connected platform designed to simplify everyday
+                    business administration and financial management.
+                </p>
+            </div>
+
+
+            <div class="features-grid">
+
+                <div class="feature-card">
+                    <h3>Cashbook & Bookkeeping</h3>
+
+                    <p>
+                        Record income and expenses, manage bank accounts,
+                        review transactions and maintain accurate books.
+                    </p>
+                </div>
+
+
+                <div class="feature-card">
+                    <h3>Accounting & Financial Reports</h3>
+
+                    <p>
+                        Manage general ledgers, journals, reconciliations,
+                        trial balances, income statements and balance sheets.
+                    </p>
+                </div>
+
+
+                <div class="feature-card">
+                    <h3>Invoicing & Payments</h3>
+
+                    <p>
+                        Create customer invoices, quotations, credit notes,
+                        supplier records and payment transactions.
+                    </p>
+                </div>
+
+
+                <div class="feature-card">
+                    <h3>Payroll Management</h3>
+
+                    <p>
+                        Manage employees, salaries, deductions, payslips
+                        and payroll-related statutory calculations.
+                    </p>
+                </div>
+
+
+                <div class="feature-card">
+                    <h3>Human Resources</h3>
+
+                    <p>
+                        Manage employee information, leave applications,
+                        employment records and HR administration.
+                    </p>
+                </div>
+
+
+                <div class="feature-card">
+                    <h3>Tax & VAT Management</h3>
+
+                    <p>
+                        Organise tax information, VAT records,
+                        compliance tasks and supporting reports.
+                    </p>
+                </div>
+
+
+                <div class="feature-card">
+                    <h3>Inventory Management</h3>
+
+                    <p>
+                        Track stock quantities, inventory movements,
+                        purchases, adjustments and stock reports.
+                    </p>
+                </div>
+
+
+                <div class="feature-card">
+                    <h3>Business Reports</h3>
+
+                    <p>
+                        Review financial performance, income, expenses,
+                        budgets and management reports.
+                    </p>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- Tax Practitioner Section -->
+
+        <section class="section" id="tax">
+
+            <div class="section-heading">
+                <span class="section-label">TAX & COMPLIANCE</span>
+
+                <h2>Tax assistance in one place</h2>
+
+                <p>
+                    Businesses and individuals can request assistance
+                    with tax-related matters from authorised practitioners.
+                </p>
+            </div>
+
+
+            <div class="tax-content">
+
+                <div class="tax-text">
+
+                    <h3>Professional tax assistance</h3>
+
+                    <p>
+                        Users may choose to request assistance with
+                        tax preparation, compliance matters and
+                        communication relating to their tax affairs.
+                    </p>
+
+                    <ul>
+                        <li>Income tax assistance</li>
+                        <li>VAT-related assistance</li>
+                        <li>PAYE and payroll tax information</li>
+                        <li>Tax status and compliance support</li>
+                        <li>Document requests and SARS queries</li>
+                    </ul>
+
+                </div>
+
+
+                <div class="tax-card">
+
+                    <h3>Need tax assistance?</h3>
+
+                    <p>
+                        Request assistance from an authorised
+                        tax practitioner through the platform.
+                    </p>
+
+                    <a href="{{ url_for('register') }}" class="btn-primary">
+                        Get Started
+                    </a>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- Marketplace Section -->
+
+        <section class="section alternate-section" id="marketplace">
+
+            <div class="section-heading">
+                <span class="section-label">SERVICE MARKETPLACE</span>
+
+                <h2>Connect with service providers</h2>
+
+                <p>
+                    Discover businesses and professionals offering
+                    services to help you manage and grow your business.
+                </p>
+            </div>
+
+
+            <div class="marketplace-grid">
+
+                <div class="marketplace-card">
+                    <h3>Find Services</h3>
+
+                    <p>
+                        Search for professional services and
+                        businesses listed on the platform.
+                    </p>
+                </div>
+
+
+                <div class="marketplace-card">
+                    <h3>Verified Providers</h3>
+
+                    <p>
+                        Provider profiles can be reviewed and verified
+                        before being made visible to users.
+                    </p>
+                </div>
+
+
+                <div class="marketplace-card">
+                    <h3>Bookings & Enquiries</h3>
+
+                    <p>
+                        Contact providers, submit enquiries
+                        and manage service bookings.
+                    </p>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- Security Section -->
+
+        <section class="section" id="security">
+
+            <div class="section-heading">
+                <span class="section-label">SECURITY & PRIVACY</span>
+
+                <h2>Your business information matters</h2>
+
+                <p>
+                    The platform is designed with privacy, security
+                    and controlled access as important requirements.
+                </p>
+            </div>
+
+
+            <div class="security-grid">
+
+                <div class="security-card">
+                    <h3>Access Control</h3>
+
+                    <p>
+                        Users receive permissions according to
+                        their assigned roles and responsibilities.
+                    </p>
+                </div>
+
+
+                <div class="security-card">
+                    <h3>Company Data Separation</h3>
+
+                    <p>
+                        Company-specific records are designed
+                        to remain separated within the platform.
+                    </p>
+                </div>
+
+
+                <div class="security-card">
+                    <h3>Privacy Protection</h3>
+
+                    <p>
+                        The platform is being designed with
+                        South African POPIA requirements in mind.
+                    </p>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- Call to Action -->
+
+        <section class="cta-section">
+
+            <h2>Manage your business from one place</h2>
+
+            <p>
+                Get started with a connected platform for
+                accounting, payroll, tax and business services.
+            </p>
+
+        </section>
+
+    </main>
+
+
+    <!-- Footer -->
+
+    <footer class="footer" id="contact">
+
+        <div class="footer-content">
+
+            <div class="footer-brand">
+                <h3>Business name</h3>
+
+                <p>
+                    Books, payroll and tax, in one place.
+                </p>
+            </div>
+
+
+            <div class="footer-links">
+                <h4>Platform</h4>
+
+                <a href="#roles">Who We Serve</a>
+                <a href="#features">Features</a>
+                <a href="#marketplace">Marketplace</a>
+                <a href="#tax">Tax Services</a>
+            </div>
+
+
+            <div class="footer-links">
+                <h4>Account</h4>
+
+                <a href="{{ url_for('login') }}">Sign In</a>
+                <a href="{{ url_for('register') }}">Create Account</a>
+            </div>
+
+
+            <div class="footer-links">
+                <h4>Legal</h4>
+
+                <a href="{{ url_for('terms') }}">Terms & Conditions</a>
+                <a href="{{ url_for('privacy') }}">Privacy Policy</a>
+            </div>
+
+        </div>
+
+
+        <div class="footer-bottom">
+            <p>
+                &copy; 2026 KCommercial (Pty) Ltd. All rights reserved.
+            </p>
+        </div>
+
+    </footer>
+
+</body>
+</html>

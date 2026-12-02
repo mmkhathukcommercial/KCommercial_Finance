@@ -1,0 +1,817 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>
+        Business Owner Dashboard |
+        {% if current_company %}
+            {{ current_company.trading_name or current_company.registered_name }}
+        {% else %}
+            Business name
+        {% endif %}
+    </title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/businessOwnerDashboard.css') }}">
+</head>
+
+<body>
+
+{% set current_company = current_company|default(none, true) %}
+{% set company_name = company_name|default('Business name', true) %}
+{% set business_accounts = business_accounts|default([], true) %}
+{% set notifications = notifications|default([], true) %}
+{% set unread_count = unread_count|default(0, true)|int %}
+{% set dashboard_data = dashboard_data|default({}, true) %}
+
+{% set active_business_name = (
+    current_company.trading_name or current_company.registered_name
+) if current_company else company_name %}
+
+<div class="dashboard">
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-logo">B</div>
+            <div>
+                <h2>{{ active_business_name }}</h2>
+                <span>Business Management</span>
+            </div>
+        </div>
+
+        <div class="sidebar-label">MAIN MENU</div>
+
+        <nav class="sidebar-nav">
+
+            <a href="#" class="nav-link active">
+                <span>▦</span> Dashboard
+            </a>
+
+            <div class="sidebar-label">FINANCIAL MANAGEMENT</div>
+
+            <a href="#" class="nav-link"><span>▤</span> Accounting</a>
+            <a href="#" class="nav-link"><span>▣</span> Chart of Accounts</a>
+            <a href="#" class="nav-link"><span>↔</span> General Ledger</a>
+            <a href="#" class="nav-link"><span>▧</span> Cashbook & Banking</a>
+            <a href="#" class="nav-link"><span>⇄</span> Bank Reconciliation</a>
+            <a href="#" class="nav-link"><span>◷</span> Journals</a>
+
+            <div class="sidebar-label">SALES & PURCHASING</div>
+
+            <a href="#" class="nav-link"><span>▤</span> Customers & Debtors</a>
+            <a href="#" class="nav-link"><span>▧</span> Sales & Invoicing</a>
+            <a href="#" class="nav-link"><span>▤</span> Suppliers & Creditors</a>
+            <a href="#" class="nav-link"><span>▧</span> Purchases</a>
+            <a href="#" class="nav-link"><span>▦</span> Inventory & Stock</a>
+
+            <div class="sidebar-label">PEOPLE MANAGEMENT</div>
+
+            <a href="#" class="nav-link"><span>♙</span> Employee Management</a>
+            <a href="#" class="nav-link"><span>▣</span> Payroll</a>
+            <a href="#" class="nav-link"><span>♧</span> HR Management</a>
+            <a href="#" class="nav-link"><span>▤</span> Leave Management</a>
+
+            <div class="sidebar-label">TAX & REPORTING</div>
+
+            <a href="#" class="nav-link"><span>▤</span> VAT & Tax</a>
+            <a href="#" class="nav-link"><span>▧</span> Financial Statements</a>
+            <a href="#" class="nav-link"><span>▥</span> Reports</a>
+            <a href="#" class="nav-link"><span>▣</span> Statutory Reports</a>
+            <a href="#" class="nav-link"><span>◷</span> Audit Trail</a>
+
+            <div class="sidebar-label">BUSINESS SETTINGS</div>
+
+            <a href="#" class="nav-link"><span>⚙</span> Company Profile</a>
+            <a href="#" class="nav-link"><span>♙</span> Users & Permissions</a>
+            <a href="#" class="nav-link"><span>⚙</span> Settings</a>
+
+        </nav>
+
+        <div class="sidebar-bottom">
+
+            <div class="support-card">
+                <strong>Need assistance?</strong>
+                <p>Get help with your business account.</p>
+                <a href="#">Contact Support</a>
+            </div>
+
+            <a href="{{ url_for('logout') }}" class="logout-link">
+                ↪ Log out
+            </a>
+
+        </div>
+
+    </aside>
+
+
+    <main class="main-content">
+
+        <header class="topbar">
+
+            <div class="mobile-brand">
+                <strong>{{ active_business_name }}</strong>
+            </div>
+
+            <div class="topbar-search">
+                <input type="search"
+                       placeholder="Search transactions, customers, reports...">
+            </div>
+
+            <div class="topbar-actions">
+
+                <details class="business-switcher">
+
+                    <summary class="business-switcher-btn">
+
+                        <span class="business-icon">▣</span>
+
+                        <span class="business-switcher-text">
+                            <small>Current business</small>
+                            <strong>{{ active_business_name }}</strong>
+                        </span>
+
+                        <span class="business-arrow">⌄</span>
+
+                    </summary>
+
+                    <div class="business-dropdown">
+
+                        <div class="business-dropdown-header">
+                            <strong>Your Business Accounts</strong>
+                        </div>
+
+                        {% if business_accounts %}
+
+                            {% for business in business_accounts %}
+
+                                <form method="POST"
+                                      action="{{ url_for('switch_business_account') }}">
+
+                                    <input type="hidden"
+                                           name="company_id"
+                                           value="{{ business.company_id }}">
+
+                                    <button type="submit"
+                                            class="business-option {% if current_company and current_company.company_id == business.company_id %}selected{% endif %}">
+
+                                        <span class="business-option-icon">▣</span>
+
+                                        <span class="business-option-details">
+                                            <strong>
+                                                {{ business.trading_name or business.registered_name }}
+                                            </strong>
+
+                                            <small>
+                                                {{ business.registration_number or 'Business account' }}
+                                            </small>
+                                        </span>
+
+                                        {% if current_company and current_company.company_id == business.company_id %}
+                                            <span class="business-check">✓</span>
+                                        {% endif %}
+
+                                    </button>
+
+                                </form>
+
+                            {% endfor %}
+
+                        {% else %}
+
+                            <p class="no-business-accounts">
+                                No business accounts found.
+                            </p>
+
+                        {% endif %}
+
+                        <div class="business-dropdown-divider"></div>
+
+                        <a href="{{ url_for('add_business_account') }}"
+                           class="add-business-option">
+                            <span>＋</span>
+                            Add Business Account
+                        </a>
+
+                    </div>
+
+                </details>
+
+
+                <details class="notification-container">
+
+                    <summary class="bell" title="Notifications">
+                        🔔
+
+                        {% if unread_count > 0 %}
+                            <i>{{ unread_count }}</i>
+                        {% endif %}
+                    </summary>
+
+                    <div class="notification-dropdown">
+
+                        <div class="notification-header">
+                            <h3>Notifications</h3>
+                            <span>{{ unread_count }} unread</span>
+                        </div>
+
+                        {% if notifications %}
+
+                            {% for notification in notifications %}
+
+                                <div class="notification-item {% if not notification.is_read %}unread{% endif %}">
+
+                                    <strong>{{ notification.title }}</strong>
+                                    <p>{{ notification.message }}</p>
+                                    <small>{{ notification.created_at }}</small>
+
+                                    {% if not notification.is_read %}
+
+                                        <form method="POST"
+                                              action="{{ url_for('mark_notification_read', notification_id=notification.notification_id) }}">
+
+                                            <button type="submit" class="mark-read-btn">
+                                                Mark as read
+                                            </button>
+
+                                        </form>
+
+                                    {% endif %}
+
+                                </div>
+
+                            {% endfor %}
+
+                        {% else %}
+
+                            <p class="no-notifications">
+                                You have no notifications.
+                            </p>
+
+                        {% endif %}
+
+                        <a href="{{ url_for('notifications') }}" class="view-all">
+                            View all notifications
+                        </a>
+
+                    </div>
+
+                </details>
+
+
+                <div class="profile">
+
+                    <div class="profile-avatar">BO</div>
+
+                    <div>
+                        <strong>{{ session.get('first_name', 'Business Owner') }}</strong>
+                        <span>Business Owner</span>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </header>
+
+
+        <section class="page-content">
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+
+                        {% if category == 'business_switched' %}
+
+                            <div class="business-switch-message">
+                                {{ message }}
+                            </div>
+
+                        {% elif category == 'success' %}
+
+                            <div class="success-message">
+                                {{ message }}
+                            </div>
+
+                        {% elif category == 'error' %}
+
+                            <div class="error-message">
+                                {{ message }}
+                            </div>
+
+                        {% endif %}
+
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+
+            <div class="welcome-section">
+
+                <div>
+                    <p class="eyebrow">BUSINESS OVERVIEW</p>
+
+                    <h1>
+                        Welcome back, {{ session.get('first_name', 'Business Owner') }}
+                    </h1>
+
+                    <p>Here is an overview of your business activities.</p>
+                </div>
+
+                <div class="welcome-actions">
+                    <button type="button" class="btn btn-outline">
+                        Download Reports
+                    </button>
+
+                    <button type="button" class="btn btn-primary">
+                        + New Transaction
+                    </button>
+                </div>
+
+            </div>
+
+
+            <section class="company-overview">
+
+                <div>
+                    <span>COMPANY</span>
+                    <h3>{{ active_business_name }}</h3>
+                    <p>Company management account</p>
+                </div>
+
+                <div class="company-status">
+                    <span class="status-dot"></span>
+                    Active Account
+                </div>
+
+            </section>
+
+
+            <section class="summary-grid">
+
+                <div class="summary-card">
+                    <div class="summary-top">
+                        <span>Total Income</span>
+                        <span class="summary-icon green">↗</span>
+                    </div>
+
+                    <h2>
+                        R {{ "{:,.2f}".format(dashboard_data.get('total_income', 0)|float) }}
+                    </h2>
+
+                    <p class="neutral">Posted income this financial year</p>
+                </div>
+
+
+                <div class="summary-card">
+                    <div class="summary-top">
+                        <span>Total Expenses</span>
+                        <span class="summary-icon orange">↘</span>
+                    </div>
+
+                    <h2>
+                        R {{ "{:,.2f}".format(dashboard_data.get('total_expenses', 0)|float) }}
+                    </h2>
+
+                    <p class="neutral">Posted expenses this financial year</p>
+                </div>
+
+
+                <div class="summary-card">
+                    <div class="summary-top">
+                        <span>Net Profit</span>
+                        <span class="summary-icon green">◈</span>
+                    </div>
+
+                    {% set net_profit = dashboard_data.get('net_profit', 0)|float %}
+
+                    <h2>
+                        R {{ "{:,.2f}".format(net_profit) }}
+                    </h2>
+
+                    <p class="{% if net_profit >= 0 %}positive{% else %}neutral{% endif %}">
+                        Income less expenses
+                    </p>
+                </div>
+
+
+                <div class="summary-card">
+                    <div class="summary-top">
+                        <span>Bank Balance</span>
+                        <span class="summary-icon blue">▣</span>
+                    </div>
+
+                    <h2>
+                        R {{ "{:,.2f}".format(dashboard_data.get('bank_balance', 0)|float) }}
+                    </h2>
+
+                    <p class="neutral">Balance from posted journals</p>
+                </div>
+
+
+                <div class="summary-card">
+                    <div class="summary-top">
+                        <span>Cash Balance</span>
+                        <span class="summary-icon green">▤</span>
+                    </div>
+
+                    <h2>
+                        R {{ "{:,.2f}".format(dashboard_data.get('cash_balance', 0)|float) }}
+                    </h2>
+
+                    <p class="neutral">Balance from posted journals</p>
+                </div>
+
+            </section>
+
+
+            <section class="content-grid">
+
+                <div class="panel financial-panel">
+
+                    <div class="panel-heading">
+                        <div>
+                            <h3>Financial Overview</h3>
+                            <p>Monthly income and expenses for the last six months</p>
+                        </div>
+                    </div>
+
+                    {% set max_value = namespace(value=1) %}
+                    {% set monthly_data = dashboard_data.get('monthly_financial_data', []) or [] %}
+
+                    {% for month_data in monthly_data %}
+
+                        {% set month_income = month_data.income|default(0, true)|float %}
+                        {% set month_expenses = month_data.expenses|default(0, true)|float %}
+
+                        {% if month_income > max_value.value %}
+                            {% set max_value.value = month_income %}
+                        {% endif %}
+
+                        {% if month_expenses > max_value.value %}
+                            {% set max_value.value = month_expenses %}
+                        {% endif %}
+
+                    {% endfor %}
+
+
+                    <div class="chart-placeholder">
+
+                        <div class="chart-y-axis">
+                            <span>100%</span>
+                            <span>75%</span>
+                            <span>50%</span>
+                            <span>25%</span>
+                            <span>0%</span>
+                        </div>
+
+                        <div class="chart-area">
+
+                            <div class="chart-bars">
+
+                                {% if monthly_data %}
+
+                                    {% for month_data in monthly_data %}
+
+                                        {% set month_income = month_data.income|default(0, true)|float %}
+                                        {% set month_expenses = month_data.expenses|default(0, true)|float %}
+
+                                        {% set income_percentage = (month_income / max_value.value * 100) if max_value.value else 0 %}
+                                        {% set expense_percentage = (month_expenses / max_value.value * 100) if max_value.value else 0 %}
+
+                                        <div class="bar-group">
+
+                                            <div class="bar income
+                                                {% if income_percentage >= 95 %}height-100
+                                                {% elif income_percentage >= 85 %}height-90
+                                                {% elif income_percentage >= 75 %}height-80
+                                                {% elif income_percentage >= 65 %}height-70
+                                                {% elif income_percentage >= 55 %}height-60
+                                                {% elif income_percentage >= 45 %}height-50
+                                                {% elif income_percentage >= 35 %}height-40
+                                                {% elif income_percentage >= 25 %}height-30
+                                                {% elif income_percentage >= 15 %}height-20
+                                                {% else %}height-10{% endif %}"
+                                                title="Income: R {{ '{:,.2f}'.format(month_income) }}">
+                                            </div>
+
+                                            <div class="bar expense
+                                                {% if expense_percentage >= 95 %}height-100
+                                                {% elif expense_percentage >= 85 %}height-90
+                                                {% elif expense_percentage >= 75 %}height-80
+                                                {% elif expense_percentage >= 65 %}height-70
+                                                {% elif expense_percentage >= 55 %}height-60
+                                                {% elif expense_percentage >= 45 %}height-50
+                                                {% elif expense_percentage >= 35 %}height-40
+                                                {% elif expense_percentage >= 25 %}height-30
+                                                {% elif expense_percentage >= 15 %}height-20
+                                                {% else %}height-10{% endif %}"
+                                                title="Expenses: R {{ '{:,.2f}'.format(month_expenses) }}">
+                                            </div>
+
+                                            <span>{{ month_data.month }}</span>
+
+                                        </div>
+
+                                    {% endfor %}
+
+                                {% else %}
+
+                                    <p class="no-data">
+                                        No financial records available yet.
+                                    </p>
+
+                                {% endif %}
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                    <div class="chart-legend">
+                        <span><i class="legend-income"></i> Income</span>
+                        <span><i class="legend-expense"></i> Expenses</span>
+                    </div>
+
+                </div>
+
+
+                <div class="panel tasks-panel">
+
+                    <div class="panel-heading">
+                        <div>
+                            <h3>Tasks & Reminders</h3>
+                            <p>Items requiring attention</p>
+                        </div>
+
+                        <a href="#">View all</a>
+                    </div>
+
+                    {% set dashboard_tasks = dashboard_data.get('dashboard_tasks', []) or [] %}
+
+                    {% if dashboard_tasks %}
+
+                        {% for task in dashboard_tasks %}
+
+                            <div class="task-item">
+
+                                <div class="task-icon orange">!</div>
+
+                                <div>
+                                    <strong>{{ task.task_title }}</strong>
+
+                                    <p>
+                                        {% if task.due_date %}
+                                            {{ task.due_date.strftime('%d %b %Y') }}
+                                        {% else %}
+                                            No due date assigned
+                                        {% endif %}
+                                    </p>
+                                </div>
+
+                                <span class="task-status pending">
+                                    {{ task.task_status|replace('_', ' ')|title }}
+                                </span>
+
+                            </div>
+
+                        {% endfor %}
+
+                    {% else %}
+
+                        <p class="no-data">
+                            You currently have no outstanding tasks.
+                        </p>
+
+                    {% endif %}
+
+                </div>
+
+            </section>
+
+
+            <section class="section-heading">
+                <div>
+                    <h2>Business Management Modules</h2>
+                    <p>Access your business operations from one place.</p>
+                </div>
+            </section>
+
+
+            <section class="module-grid">
+
+                <a href="#" class="module-card">
+                    <div class="module-icon green">▤</div>
+                    <h3>Accounting</h3>
+                    <p>Manage your chart of accounts, general ledger and journals.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon blue">▧</div>
+                    <h3>Cashbook & Banking</h3>
+                    <p>Record receipts, payments and reconcile bank accounts.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon purple">▣</div>
+                    <h3>Sales & Invoicing</h3>
+                    <p>Create quotations, invoices, credit notes and receipts.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon orange">▤</div>
+                    <h3>Purchases</h3>
+                    <p>Manage supplier invoices, purchase orders and payments.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon green">▦</div>
+                    <h3>Inventory & Stock</h3>
+                    <p>Manage products, stock quantities and stock movements.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon blue">♙</div>
+                    <h3>Employee Management</h3>
+                    <p>Invite employees, assign roles and manage access.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon purple">▣</div>
+                    <h3>Payroll</h3>
+                    <p>Process salaries, deductions, payslips and payroll journals.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon orange">♧</div>
+                    <h3>HR Management</h3>
+                    <p>Manage employee records, leave, training and onboarding.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon green">▤</div>
+                    <h3>VAT & Tax</h3>
+                    <p>Manage VAT records, VAT201 and tax compliance information.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon blue">▥</div>
+                    <h3>Financial Statements</h3>
+                    <p>Prepare income statements, balance sheets and cash flows.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon purple">▧</div>
+                    <h3>Business Reports</h3>
+                    <p>View trial balances, management accounts and performance reports.</p>
+                    <span>Open module →</span>
+                </a>
+
+                <a href="#" class="module-card">
+                    <div class="module-icon orange">▣</div>
+                    <h3>Statutory Reports</h3>
+                    <p>Review EMP201, EMP501, IRP5 and other statutory reports.</p>
+                    <span>Open module →</span>
+                </a>
+
+            </section>
+
+
+            <section class="content-grid bottom-grid">
+
+                <div class="panel">
+
+                    <div class="panel-heading">
+                        <div>
+                            <h3>Recent Transactions</h3>
+                            <p>Latest posted journal entries</p>
+                        </div>
+
+                        <a href="#">View all</a>
+                    </div>
+
+                    <div class="table-wrapper">
+
+                        <table>
+
+                            <thead>
+                                <tr>
+                                    <th>Description</th>
+                                    <th>Category</th>
+                                    <th>Date</th>
+                                    <th>Amount</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+
+                                {% set recent_transactions = dashboard_data.get('recent_transactions', []) or [] %}
+
+                                {% if recent_transactions %}
+
+                                    {% for transaction in recent_transactions %}
+
+                                        <tr>
+
+                                            <td>
+                                                {{ transaction.description or transaction.entry_number }}
+
+                                                {% if transaction.reference_number %}
+                                                    <small>{{ transaction.reference_number }}</small>
+                                                {% endif %}
+                                            </td>
+
+                                            <td>Journal Entry</td>
+
+                                            <td>
+                                                {% if transaction.entry_date %}
+                                                    {{ transaction.entry_date.strftime('%d %b %Y') }}
+                                                {% else %}
+                                                    —
+                                                {% endif %}
+                                            </td>
+
+                                            <td class="amount-positive">
+                                                R {{ "{:,.2f}".format(transaction.total_debit|default(0, true)|float) }}
+                                            </td>
+
+                                        </tr>
+
+                                    {% endfor %}
+
+                                {% else %}
+
+                                    <tr>
+                                        <td colspan="4">
+                                            No posted transactions found.
+                                        </td>
+                                    </tr>
+
+                                {% endif %}
+
+                            </tbody>
+
+                        </table>
+
+                    </div>
+
+                </div>
+
+
+                <div class="panel quick-actions">
+
+                    <div class="panel-heading">
+                        <div>
+                            <h3>Quick Actions</h3>
+                            <p>Common business activities</p>
+                        </div>
+                    </div>
+
+                    <a href="#">＋ Create Invoice</a>
+                    <a href="#">＋ Record Receipt</a>
+                    <a href="#">＋ Record Payment</a>
+                    <a href="#">＋ Add Customer</a>
+                    <a href="#">＋ Add Supplier</a>
+                    <a href="#">＋ Invite Employee</a>
+                    <a href="#">＋ Process Payroll</a>
+                    <a href="#">＋ Create Journal</a>
+
+                </div>
+
+            </section>
+
+
+            <footer class="footer">
+
+                <span>© 2026 {{ active_business_name }}. All rights reserved.</span>
+
+                <div>
+                    <a href="{{ url_for('terms') }}">Terms & Conditions</a>
+                    <a href="{{ url_for('privacy') }}">Privacy Policy</a>
+                    <a href="#">Help & Support</a>
+                </div>
+
+            </footer>
+
+        </section>
+
+    </main>
+
+</div>
+
+</body>
+</html>
