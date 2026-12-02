@@ -1,0 +1,332 @@
+
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Individual Taxpayer Registration | Business name</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/taxpayer.css') }}">
+</head>
+<body>
+
+    <div class="register-container">
+
+        <div class="register-header">
+            <h1>Individual Taxpayer Registration</h1>
+            <p>Create an account to access personal tax services and compliance support.</p>
+        </div>
+
+        <form action="{{ url_for('individualTaxpayer_register') }}" method="POST">
+
+            <!-- Personal Details -->
+            <details class="form-section" open>
+                <summary>Personal Details</summary>
+
+                <div class="section-content">
+
+                    <div class="form-row">
+                        <div>
+                            <label for="first_name">First Name</label>
+                            <input type="text" id="first_name" name="first_name"
+                                   placeholder="Enter your first name" required>
+                        </div>
+
+                        <div>
+                            <label for="surname">Surname</label>
+                            <input type="text" id="surname" name="surname"
+                                   placeholder="Enter your surname" required>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div>
+                            <label for="identity_number">SA ID / Passport Number</label>
+                            <input type="text" id="identity_number" name="identity_number"
+                                   placeholder="Enter your ID or passport number" required>
+                        </div>
+
+                        <div>
+                            <label for="date_of_birth">Date of Birth</label>
+                            <input type="date" id="date_of_birth" name="date_of_birth" required>
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div>
+                            <label for="mobile">Mobile Number</label>
+                            <input type="tel" id="mobile" name="mobile"
+                                   placeholder="Enter your mobile number" required>
+                        </div>
+
+                        <div>
+                            <label for="email">Email Address</label>
+                            <input type="email" id="email" name="email"
+                                   placeholder="Enter your email address" required>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="address">Residential Address</label>
+                        <textarea id="address" name="address"
+                                  placeholder="Enter your residential address"
+                                  rows="3" required></textarea>
+                    </div>
+
+                    <div class="form-row">
+                        <div>
+                            <label for="city">City / Town</label>
+                            <input type="text" id="city" name="city"
+                                   placeholder="Enter your city or town" required>
+                        </div>
+
+                        <div>
+                            <label for="province">Province</label>
+                            <select id="province" name="province" required>
+                                <option value="">Select province</option>
+                                <option value="Eastern Cape">Eastern Cape</option>
+                                <option value="Free State">Free State</option>
+                                <option value="Gauteng">Gauteng</option>
+                                <option value="KwaZulu-Natal">KwaZulu-Natal</option>
+                                <option value="Limpopo">Limpopo</option>
+                                <option value="Mpumalanga">Mpumalanga</option>
+                                <option value="Northern Cape">Northern Cape</option>
+                                <option value="North West">North West</option>
+                                <option value="Western Cape">Western Cape</option>
+                            </select>
+                        </div>
+                    </div>
+
+                </div>
+            </details>
+
+            <!-- Taxpayer Information -->
+            <details class="form-section">
+                <summary>Taxpayer Information</summary>
+
+                <div class="section-content">
+
+                    <div>
+                        <label for="tax_reference">SARS Tax Reference Number</label>
+                        <input type="text" id="tax_reference" name="tax_reference"
+                               placeholder="Enter your tax reference number">
+                        <small class="input-hint">
+                            If you do not have your tax reference number, you can leave this blank.
+                        </small>
+                    </div>
+
+                    <div class="form-row">
+                        <div>
+                            <label for="taxpayer_type">Taxpayer Type</label>
+                            <select id="taxpayer_type" name="taxpayer_type" required>
+                                <option value="">Select taxpayer type</option>
+                                <option value="Individual">Individual Taxpayer</option>
+                                <option value="Provisional Taxpayer">Provisional Taxpayer</option>
+                                <option value="Both">Individual and Provisional Taxpayer</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label for="employment_status">Employment Status</label>
+                            <select id="employment_status" name="employment_status" required>
+                                <option value="">Select employment status</option>
+                                <option value="Employed">Employed</option>
+                                <option value="Self-employed">Self-employed</option>
+                                <option value="Unemployed">Unemployed</option>
+                                <option value="Student">Student</option>
+                                <option value="Retired">Retired</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label>Sources of Income</label>
+                        <p class="field-description">
+                            Select all income sources that apply to you.
+                        </p>
+
+                        <div class="check-list">
+
+                            <label class="check-row">
+                                <input type="checkbox" name="income_sources" value="Salary">
+                                <span>Salary / Employment Income</span>
+                            </label>
+
+                            <label class="check-row">
+                                <input type="checkbox" name="income_sources" value="Business">
+                                <span>Business Income</span>
+                            </label>
+
+                            <label class="check-row">
+                                <input type="checkbox" name="income_sources" value="Rental">
+                                <span>Rental Income</span>
+                            </label>
+
+                            <label class="check-row">
+                                <input type="checkbox" name="income_sources" value="Investment">
+                                <span>Investment Income</span>
+                            </label>
+
+                            <label class="check-row">
+                                <input type="checkbox" name="income_sources" value="Pension">
+                                <span>Pension / Retirement Income</span>
+                            </label>
+
+                            <label class="check-row">
+                                <input type="checkbox" name="income_sources" value="Other">
+                                <span>Other Income</span>
+                            </label>
+
+                        </div>
+                    </div>
+
+                </div>
+            </details>
+
+            <!-- Tax Services -->
+            <details class="form-section">
+                <summary>Tax Services Required</summary>
+
+                <div class="section-content">
+
+                    <p class="field-description">
+                        Select the tax services you would like to access through the website.
+                    </p>
+
+                    <div class="check-list">
+
+                        <label class="check-row">
+                            <input type="checkbox" name="tax_services" value="Tax Status">
+                            <span>Tax Status and Taxpayer Profile</span>
+                        </label>
+
+                        <label class="check-row">
+                            <input type="checkbox" name="tax_services" value="Document Requests">
+                            <span>SARS Document Requests</span>
+                        </label>
+
+                        <label class="check-row">
+                            <input type="checkbox" name="tax_services" value="SARS Queries">
+                            <span>SARS Query Tools and Enquiries</span>
+                        </label>
+
+                        <label class="check-row">
+                            <input type="checkbox" name="tax_services" value="Compliance Guidance">
+                            <span>Tax Compliance Guidance</span>
+                        </label>
+
+                        <label class="check-row">
+                            <input type="checkbox" name="tax_services" value="Tax Return Assistance">
+                            <span>Tax Return Assistance</span>
+                        </label>
+
+                        <label class="check-row">
+                            <input type="checkbox" name="tax_services" value="Tax Payment Information">
+                            <span>Tax Payment Information</span>
+                        </label>
+
+                    </div>
+
+                    <div>
+                        <label for="additional_information">Additional Information</label>
+                        <textarea id="additional_information" name="additional_information"
+                                  rows="4"
+                                  placeholder="Tell us about any additional tax assistance you may need."></textarea>
+                    </div>
+
+                </div>
+            </details>
+
+            <!-- Account Security -->
+            <details class="form-section">
+                <summary>Account Security</summary>
+
+                <div class="section-content">
+
+                    <div>
+                        <label for="password">Password</label>
+                        <input type="password" id="password" name="password"
+                               placeholder="Create a password"
+                               pattern="(?=.*[A-Za-z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}"
+                               title="Password must contain at least 8 characters, a letter, a number and a special character."
+                               required>
+
+                        <small class="input-hint">
+                            Use at least 8 characters, including a letter, a number and a special character.
+                        </small>
+                    </div>
+
+                    <div>
+                        <label for="confirm_password">Confirm Password</label>
+                        <input type="password" id="confirm_password" name="confirm_password"
+                               placeholder="Confirm your password" required>
+                    </div>
+
+                </div>
+            </details>
+
+            <!-- Terms and Conditions -->
+            <details class="form-section">
+                <summary>Terms and Conditions</summary>
+
+                <div class="section-content">
+
+                    <label class="check-row">
+                        <input type="checkbox" name="terms" value="accepted" required>
+                        <span>
+                            I agree to the <a href="{{ url_for('terms') }}">Terms and Conditions</a>.
+                        </span>
+                    </label>
+
+                    <label class="check-row">
+                        <input type="checkbox" name="privacy" value="accepted" required>
+                        <span>
+                            I have read and agree to the Privacy Policy.
+                        </span>
+                    </label>
+
+                    <label class="check-row">
+                        <input type="checkbox" name="information_consent" value="accepted" required>
+                        <span>
+                            I confirm that the information provided is accurate and consent to its use for the requested tax services.
+                        </span>
+                    </label>
+
+                </div>
+            </details>
+
+            <button type="submit" class="register-btn">Create Account</button>
+
+        </form>
+
+        <div class="register-footer">
+            <p>
+                Already have an account?
+                <a href="{{ url_for('login') }}">Sign In</a>
+            </p>
+
+            <a href="{{ url_for('home') }}" class="home-link">Back to Home</a>
+        </div>
+
+    </div>
+
+    <script>
+        const password = document.getElementById("password");
+        const confirmPassword = document.getElementById("confirm_password");
+
+        function checkPasswordMatch() {
+            if (confirmPassword.value !== password.value) {
+                confirmPassword.setCustomValidity("Passwords do not match.");
+            } else {
+                confirmPassword.setCustomValidity("");
+            }
+        }
+
+        password.addEventListener("input", checkPasswordMatch);
+        confirmPassword.addEventListener("input", checkPasswordMatch);
+    </script>
+
+</body>
+</html>

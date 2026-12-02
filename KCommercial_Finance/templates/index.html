@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+    <meta charset="utf-8">
+    <title>KCommercial – Accounting, payroll &amp; tax for South Africa</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+
+    <!-- Header -->
+    <header>
+        <div class="w">
+            <a class="logo" href="#top">KCommercial (Pty) Ltd</a>
+
+            <nav aria-label="Main">
+                <a href="#roles">Who it’s for</a>
+                <a href="#features">Features</a>
+                <a href="#tax">Tax practitioner</a>
+                <a href="#marketplace">Marketplace</a>
+                <a href="#security">Security</a>
+                <a href="#contact">Contact</a>
+            </nav>
+
+            <a class="btn" href="{{ url_for('login') }}">Sign in</a>
+            <a class="btn" href="{{ url_for('register') }}">Create Account</a>
+        </div>
+    </header>
+
+    <!-- Hero -->
+    <div id="top" class="hero">
+        <div class="w">
+            <h1>Books, payroll and tax, in one place.</h1>
+
+            <p>
+                Cloud accounting built for South African small businesses, individuals,
+                accountants and service providers. One login, and each person sees only
+                what their role allows. Works on any phone, tablet or computer.
+            </p>
+
+            <div class="r">
+                <a class="btn o" href="#roles">Find your role</a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Roles -->
+    <section id="roles">
+        <div class="w">
+            <h2>Who it’s for</h2>
+            <p class="sub">Choose your role to see where you’ll land after signing in.</p>
+
+            <div class="g">
+                <a class="c" href="{{ url_for('login') }}">
+                    <span class="tag">Business owner</span>
+                    <h3>Run your whole business</h3>
+                    <p>Cashbook, ledger, payroll, HR, VAT and tax in one workspace.</p>
+                    <span class="go">Business sign-in →</span>
+                </a>
+
+                <a class="c" href="{{ url_for('login') }}">
+                    <span class="tag">Individual taxpayer</span>
+                    <h3>Keep your own books</h3>
+                    <p>Track income and expenses and get a tax estimate. Opt in to practitioner help.</p>
+                    <span class="go">Personal sign-in →</span>
+                </a>
+
+                <a class="c" href="{{ url_for('login') }}">
+                    <span class="tag">Accountant</span>
+                    <h3>Many clients, one login</h3>
+                    <p>Switch between client companies and work on their books, payroll and tax.</p>
+                    <span class="go">Accountant sign-in →</span>
+                </a>
+
+                <a class="c" href="{{ url_for('login') }}">
+                    <span class="tag">Service provider</span>
+                    <h3>Get found by businesses</h3>
+                    <p>List your services, set your rate and respond to quote requests.</p>
+                    <span class="go">Provider sign-in →</span>
+                </a>
+            </div>
+        </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+        <div class="w">
+            <h2>Features</h2>
+            <p class="sub">Everything a small business needs to stay compliant.</p>
+
+            <div class="g">
+                <div class="c">
+                    <h3>Cashbook &amp; bookkeeping</h3>
+                    <p>Receipts and payments with VAT, bank-feed import and automatic categorisation you confirm.</p>
+                </div>
+
+                <div class="c">
+                    <h3>Ledger &amp; trial balance</h3>
+                    <p>Double-entry books generated from your cashbook, with a balance check.</p>
+                </div>
+
+                <div class="c">
+                    <h3>Payroll</h3>
+                    <p>PAYE, UIF and SDL calculated per employee, posted to your books in one click.</p>
+                </div>
+
+                <div class="c">
+                    <h3>HR &amp; leave</h3>
+                    <p>Employee records, leave balances and approvals.</p>
+                </div>
+
+                <div class="c">
+                    <h3>Tax compliance</h3>
+                    <p>VAT201 summary, income-tax estimate and a returns pipeline for VAT201, EMP201 and IRP6.</p>
+                </div>
+
+                <div class="c">
+                    <h3>Any device</h3>
+                    <p>Fully cloud-based and responsive on web and mobile.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Tax practitioner -->
+    <section id="tax">
+        <div class="w">
+            <h2>Tax practitioner service</h2>
+            <p class="sub">Optional and under your control.</p>
+
+            <div class="note">
+                Opt in and our tax practitioner prepares your returns for your review before
+                anything is submitted to SARS. Practitioners can only access the records of
+                clients who have opted in. You can withdraw your consent at any time, although
+                we may need to keep records of work already completed, as required by law.
+                Figures shown in the app are estimates until reviewed and filed by your
+                practitioner.
+
+                <br>
+                Practitioner: [Full name], registered with [SAIT / SAICA / SAIPA / CIBA],
+                registration no. [number].
+            </div>
+        </div>
+    </section>
+
+    <!-- Marketplace -->
+    <section id="marketplace">
+        <div class="w">
+            <h2>Verified services marketplace</h2>
+            <p class="sub">Find vetted providers for legal, electrical, IT and compliance work.</p>
+
+            <div class="g">
+                <div class="c">
+                    <h3>For businesses</h3>
+                    <p>Browse verified providers and request quotes without leaving your workspace.</p>
+                </div>
+
+                <div class="c">
+                    <h3>For providers</h3>
+                    <p>Apply, get verified by our team, then receive quote requests from clients.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Security -->
+    <section id="security">
+        <div class="w">
+            <h2>Security &amp; privacy</h2>
+            <p class="sub">
+                Role-based access, separate data per business, and consent-based sharing.
+                POPIA-aligned practices are part of the production roadmap.
+            </p>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer id="contact">
+        <div class="w">
+            <div class="g">
+
+                <div>
+                    <h4>Product</h4>
+                    <a href="#features">Features</a>
+                    <a href="#tax">Tax practitioner</a>
+                    <a href="#marketplace">Marketplace</a>
+                </div>
+
+                <div>
+                    <h4>Sign in</h4>
+                    <a href="{{ url_for('login') }}">Business owner</a>
+                    <a href="{{ url_for('login') }}">Accountant</a>
+                    <a href="{{ url_for('login') }}">Employee</a>
+                    <a href="{{ url_for('login') }}">Individual taxpayer</a>
+                    <a href="{{ url_for('login') }}">Service provider</a>
+                </div>
+
+                <div>
+                    <h4>Company</h4>
+                    <a href="#roles">Who it’s for</a>
+                    <a href="#security">Security</a>
+                    <a href="{{ url_for('terms') }}">Terms &amp; Conditions</a>
+                    <a href="{{ url_for('privacy') }}">Privacy Policy</a>
+                    <a href="#top">Back to top</a>
+                </div>
+
+                <div>
+                    <h4>Contact</h4>
+                    <a href="mailto:kcommercial@gmail.co.za">kcommercial@gmail.co.za</a>
+                    <a href="tel:+271169542323">+27 116 954 2323</a>
+                </div>
+
+            </div>
+
+            <small>© 2026 KCommercial. All rights reserved.</small>
+        </div>
+    </footer>
+
+</body>
+</html>
