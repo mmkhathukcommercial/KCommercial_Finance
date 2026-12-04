@@ -1,0 +1,855 @@
+
+<!DOCTYPE html>
+<html lang="en-ZA">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>My Profile | KCommercial Finance</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css"
+          rel="stylesheet">
+
+    <style>
+        :root {
+            --green: #00815d;
+            --dark-blue: #003349;
+            --background: #f5f7f9;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: var(--background);
+            font-family: Arial, sans-serif;
+            color: #333;
+        }
+
+        .topbar {
+            background: white;
+            padding: 18px 35px;
+            border-bottom: 1px solid #e5e7eb;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .brand {
+            font-size: 22px;
+            font-weight: bold;
+            color: var(--dark-blue);
+            text-decoration: none;
+        }
+
+        .brand span {
+            color: var(--green);
+        }
+
+        .portal-label {
+            color: #888;
+            font-size: 11px;
+            display: block;
+            margin-top: 3px;
+        }
+
+        .page-container {
+            max-width: 1100px;
+            margin: 35px auto;
+            padding: 0 20px;
+        }
+
+        .page-heading {
+            margin-bottom: 25px;
+        }
+
+        .page-heading h1 {
+            color: var(--dark-blue);
+            font-size: 27px;
+            font-weight: bold;
+        }
+
+        .page-heading p {
+            color: #7b8790;
+            font-size: 14px;
+        }
+
+        .profile-card {
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 10px;
+            padding: 30px;
+            margin-bottom: 25px;
+        }
+
+        .section-title {
+            color: var(--dark-blue);
+            font-size: 17px;
+            font-weight: bold;
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 12px;
+            margin: 10px 0 20px;
+        }
+
+        .form-label {
+            font-size: 13px;
+            font-weight: 600;
+            color: #475569;
+        }
+
+        .form-control,
+        .form-select {
+            font-size: 14px;
+            padding: 11px;
+            border-color: #dce2e7;
+        }
+
+        .form-control:focus,
+        .form-select:focus {
+            border-color: var(--green);
+            box-shadow: 0 0 0 0.15rem rgba(0, 129, 93, 0.12);
+        }
+
+        .check-list {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            margin-top: 12px;
+        }
+
+        .check-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px;
+            background: #f8fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 6px;
+            font-size: 13px;
+            cursor: pointer;
+        }
+
+        .check-row input {
+            accent-color: var(--green);
+            width: 16px;
+            height: 16px;
+        }
+
+        .check-row span {
+            color: #475569;
+        }
+
+        .section-description {
+            color: #888;
+            font-size: 13px;
+            margin-bottom: 15px;
+        }
+
+        .consent-row {
+            padding: 12px;
+            background: #f8fafb;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            font-size: 13px;
+        }
+
+        .consent-status {
+            color: var(--green);
+            font-weight: bold;
+        }
+
+        .btn-save {
+            background: var(--green);
+            color: white;
+            border: none;
+            padding: 12px 28px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .btn-save:hover {
+            background: #006b4e;
+            color: white;
+        }
+
+        .btn-back {
+            color: var(--dark-blue);
+            border: 1px solid #ced4da;
+            padding: 12px 22px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+        .btn-back:hover {
+            background: #f1f3f5;
+        }
+
+        .profile-note {
+            background: #eaf5f0;
+            border-left: 4px solid var(--green);
+            padding: 14px;
+            font-size: 13px;
+            color: #475569;
+            margin-bottom: 20px;
+        }
+
+        @media (max-width: 650px) {
+            .topbar {
+                padding: 15px;
+            }
+
+            .page-container {
+                margin: 20px auto;
+                padding: 0 12px;
+            }
+
+            .profile-card {
+                padding: 18px;
+            }
+
+            .check-list {
+                grid-template-columns: 1fr;
+            }
+
+            .page-heading h1 {
+                font-size: 22px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- TOP NAVIGATION -->
+    <header class="topbar">
+
+        <div>
+            <a href="{{ url_for('individual_taxpayer_dashboard') }}"
+               class="brand">
+                K<span>Commercial</span>
+            </a>
+
+            <span class="portal-label">
+                Individual Taxpayer Portal
+            </span>
+        </div>
+
+        <a href="{{ url_for('logout') }}"
+           class="text-danger text-decoration-none small">
+            <i class="bi bi-box-arrow-right"></i>
+            Log Out
+        </a>
+
+    </header>
+
+
+    <main class="page-container">
+
+        <!-- PAGE HEADING -->
+        <div class="page-heading">
+
+            <h1>
+                <i class="bi bi-person-circle"></i>
+                My Profile
+            </h1>
+
+            <p>
+                View and manage the personal information you provided during registration.
+            </p>
+
+            <a href="{{ url_for('individual_taxpayer_dashboard') }}"
+               class="text-decoration-none"
+               style="color: #00815d; font-size: 13px;">
+                <i class="bi bi-arrow-left"></i>
+                Back to Dashboard
+            </a>
+
+        </div>
+
+
+        <!-- FLASH MESSAGES -->
+        {% with messages = get_flashed_messages(with_categories=true) %}
+
+            {% for category, message in messages %}
+
+                <div class="alert
+                    {% if category == 'success' %}
+                        alert-success
+                    {% else %}
+                        alert-danger
+                    {% endif %}
+                    alert-dismissible fade show">
+
+                    {{ message }}
+
+                    <button type="button"
+                            class="btn-close"
+                            data-bs-dismiss="alert">
+                    </button>
+
+                </div>
+
+            {% endfor %}
+
+        {% endwith %}
+
+
+        <div class="profile-note">
+            <i class="bi bi-info-circle"></i>
+            Your profile information is retrieved from your KCommercial account.
+            Changes are saved to your registered account when you select Save Changes.
+        </div>
+
+
+        <!-- PROFILE FORM -->
+        <form method="POST"
+              action="{{ url_for('individual_taxpayer_profile') }}">
+
+
+            <!-- PERSONAL INFORMATION -->
+            <section class="profile-card">
+
+                <h5 class="section-title">
+                    <i class="bi bi-person"></i>
+                    Personal Information
+                </h5>
+
+                <div class="row g-3">
+
+                    <div class="col-md-6">
+
+                        <label for="first_name" class="form-label">
+                            First Name
+                        </label>
+
+                        <input type="text"
+                               id="first_name"
+                               name="first_name"
+                               class="form-control"
+                               maxlength="100"
+                               value="{{ profile.first_name or '' }}"
+                               required>
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="last_name" class="form-label">
+                            Surname
+                        </label>
+
+                        <input type="text"
+                               id="last_name"
+                               name="last_name"
+                               class="form-control"
+                               maxlength="100"
+                               value="{{ profile.last_name or '' }}"
+                               required>
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="identity_type" class="form-label">
+                            Identification Type
+                        </label>
+
+                        <select name="identity_type"
+                                id="identity_type"
+                                class="form-select"
+                                required>
+
+                            <option value="SA_ID"
+                                {% if profile.identity_type == 'SA_ID' %}selected{% endif %}>
+                                South African ID
+                            </option>
+
+                            <option value="PASSPORT"
+                                {% if profile.identity_type == 'PASSPORT' %}selected{% endif %}>
+                                Passport
+                            </option>
+
+                        </select>
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="identity_number" class="form-label">
+                            SA ID / Passport Number
+                        </label>
+
+                        <input type="text"
+                               id="identity_number"
+                               name="identity_number"
+                               class="form-control"
+                               maxlength="30"
+                               value="{{ profile.identity_number or '' }}"
+                               required>
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="date_of_birth" class="form-label">
+                            Date of Birth
+                        </label>
+
+                        <input type="date"
+                               id="date_of_birth"
+                               name="date_of_birth"
+                               class="form-control"
+                               value="{{ profile.date_of_birth.strftime('%Y-%m-%d') if profile.date_of_birth else '' }}">
+
+                    </div>
+
+                </div>
+
+            </section>
+
+
+
+            <!-- CONTACT INFORMATION -->
+            <section class="profile-card">
+
+                <h5 class="section-title">
+                    <i class="bi bi-telephone"></i>
+                    Contact Information
+                </h5>
+
+                <div class="row g-3">
+
+                    <div class="col-md-6">
+
+                        <label for="email" class="form-label">
+                            Email Address
+                        </label>
+
+                        <input type="email"
+                               id="email"
+                               name="email"
+                               class="form-control"
+                               maxlength="150"
+                               value="{{ profile.email or '' }}"
+                               required>
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="mobile" class="form-label">
+                            Mobile Number
+                        </label>
+
+                        <input type="tel"
+                               id="mobile"
+                               name="mobile"
+                               class="form-control"
+                               maxlength="10"
+                               pattern="[0-9]{10}"
+                               value="{{ profile.phone_number or '' }}">
+
+                    </div>
+
+
+                    <div class="col-12">
+
+                        <label for="address" class="form-label">
+                            Residential Address
+                        </label>
+
+                        <textarea id="address"
+                                  name="address"
+                                  class="form-control"
+                                  rows="3"
+                                  maxlength="255">{{ profile.residential_address or '' }}</textarea>
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="city" class="form-label">
+                            City / Town
+                        </label>
+
+                        <input type="text"
+                               id="city"
+                               name="city"
+                               class="form-control"
+                               maxlength="100"
+                               value="{{ profile.city or '' }}">
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="province" class="form-label">
+                            Province
+                        </label>
+
+                        <select id="province"
+                                name="province"
+                                class="form-select">
+
+                            <option value="">Select province</option>
+
+                            {% for province in [
+                                'Eastern Cape',
+                                'Free State',
+                                'Gauteng',
+                                'KwaZulu-Natal',
+                                'Limpopo',
+                                'Mpumalanga',
+                                'Northern Cape',
+                                'North West',
+                                'Western Cape'
+                            ] %}
+
+                                <option value="{{ province }}"
+                                    {% if profile.province == province %}selected{% endif %}>
+                                    {{ province }}
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+
+
+            <!-- TAXPAYER INFORMATION -->
+            <section class="profile-card">
+
+                <h5 class="section-title">
+                    <i class="bi bi-file-earmark-text"></i>
+                    Taxpayer Information
+                </h5>
+
+                <div class="row g-3">
+
+                    <div class="col-md-6">
+
+                        <label for="tax_reference" class="form-label">
+                            SARS Tax Reference Number
+                        </label>
+
+                        <input type="text"
+                               id="tax_reference"
+                               name="tax_reference"
+                               class="form-control"
+                               maxlength="30"
+                               value="{{ profile.tax_reference or '' }}">
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="taxpayer_type" class="form-label">
+                            Taxpayer Type
+                        </label>
+
+                        <select id="taxpayer_type"
+                                name="taxpayer_type"
+                                class="form-select">
+
+                            <option value="">Select taxpayer type</option>
+
+                            <option value="Individual"
+                                {% if profile.taxpayer_type == 'Individual' %}selected{% endif %}>
+                                Individual Taxpayer
+                            </option>
+
+                            <option value="Provisional Taxpayer"
+                                {% if profile.taxpayer_type == 'Provisional Taxpayer' %}selected{% endif %}>
+                                Provisional Taxpayer
+                            </option>
+
+                            <option value="Both"
+                                {% if profile.taxpayer_type == 'Both' %}selected{% endif %}>
+                                Individual and Provisional Taxpayer
+                            </option>
+
+                        </select>
+
+                    </div>
+
+
+                    <div class="col-md-6">
+
+                        <label for="employment_status" class="form-label">
+                            Employment Status
+                        </label>
+
+                        <select id="employment_status"
+                                name="employment_status"
+                                class="form-select">
+
+                            <option value="">Select employment status</option>
+
+                            {% for status in [
+                                'Employed',
+                                'Self-employed',
+                                'Unemployed',
+                                'Student',
+                                'Retired',
+                                'Other'
+                            ] %}
+
+                                <option value="{{ status }}"
+                                    {% if profile.employment_status == status %}selected{% endif %}>
+                                    {{ status }}
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                    </div>
+
+                </div>
+
+
+                <!-- INCOME SOURCES -->
+                <div class="mt-4">
+
+                    <label class="form-label">
+                        Sources of Income
+                    </label>
+
+                    <p class="section-description">
+                        Select all income sources that apply to you.
+                    </p>
+
+                    {% set income_options = [
+                        'Salary',
+                        'Business',
+                        'Rental',
+                        'Investment',
+                        'Pension',
+                        'Other'
+                    ] %}
+
+                    <div class="check-list">
+
+                        {% for option in income_options %}
+
+                            <label class="check-row">
+
+                                <input type="checkbox"
+                                       name="income_sources"
+                                       value="{{ option }}"
+                                       {% if option in profile.income_sources %}checked{% endif %}>
+
+                                <span>
+                                    {% if option == 'Salary' %}
+                                        Salary / Employment Income
+                                    {% elif option == 'Business' %}
+                                        Business Income
+                                    {% elif option == 'Rental' %}
+                                        Rental Income
+                                    {% elif option == 'Investment' %}
+                                        Investment Income
+                                    {% elif option == 'Pension' %}
+                                        Pension / Retirement Income
+                                    {% else %}
+                                        Other Income
+                                    {% endif %}
+                                </span>
+
+                            </label>
+
+                        {% endfor %}
+
+                    </div>
+
+                </div>
+
+
+                <!-- TAX SERVICES -->
+                <div class="mt-4">
+
+                    <label class="form-label">
+                        Tax Services Required
+                    </label>
+
+                    <p class="section-description">
+                        Select the tax services you would like to access.
+                    </p>
+
+                    {% set service_options = [
+                        'Tax Status',
+                        'Document Requests',
+                        'SARS Queries',
+                        'Compliance Guidance',
+                        'Tax Return Assistance',
+                        'Tax Payment Information'
+                    ] %}
+
+                    <div class="check-list">
+
+                        {% for option in service_options %}
+
+                            <label class="check-row">
+
+                                <input type="checkbox"
+                                       name="tax_services"
+                                       value="{{ option }}"
+                                       {% if option in profile.tax_services %}checked{% endif %}>
+
+                                <span>
+                                    {% if option == 'Tax Status' %}
+                                        Tax Status and Taxpayer Profile
+                                    {% elif option == 'Document Requests' %}
+                                        SARS Document Requests
+                                    {% elif option == 'SARS Queries' %}
+                                        SARS Query Tools and Enquiries
+                                    {% elif option == 'Compliance Guidance' %}
+                                        Tax Compliance Guidance
+                                    {% elif option == 'Tax Return Assistance' %}
+                                        Tax Return Assistance
+                                    {% else %}
+                                        Tax Payment Information
+                                    {% endif %}
+                                </span>
+
+                            </label>
+
+                        {% endfor %}
+
+                    </div>
+
+                </div>
+
+
+                <!-- ADDITIONAL INFORMATION -->
+                <div class="mt-4">
+
+                    <label for="additional_information"
+                           class="form-label">
+                        Additional Information
+                    </label>
+
+                    <textarea id="additional_information"
+                              name="additional_information"
+                              class="form-control"
+                              rows="4"
+                              maxlength="1000"
+                              placeholder="Enter any additional information...">{{ profile.additional_information or '' }}</textarea>
+
+                </div>
+
+            </section>
+
+
+
+            <!-- REGISTRATION CONSENT RECORDS -->
+            <section class="profile-card">
+
+                <h5 class="section-title">
+                    <i class="bi bi-shield-check"></i>
+                    Registration Consent Records
+                </h5>
+
+                <p class="section-description">
+                    These records show the consent information captured during registration.
+                    They are displayed for reference and cannot be edited here.
+                </p>
+
+                <div class="consent-row">
+
+                    <strong>Terms and Conditions:</strong>
+
+                    {% if profile.terms_accepted_at %}
+                        <span class="consent-status">
+                            <i class="bi bi-check-circle-fill"></i>
+                            Accepted
+                        </span>
+                    {% else %}
+                        <span class="text-muted">No acceptance record available</span>
+                    {% endif %}
+
+                </div>
+
+
+                <div class="consent-row">
+
+                    <strong>Privacy Policy:</strong>
+
+                    {% if profile.privacy_accepted_at %}
+                        <span class="consent-status">
+                            <i class="bi bi-check-circle-fill"></i>
+                            Accepted
+                        </span>
+                    {% else %}
+                        <span class="text-muted">No acceptance record available</span>
+                    {% endif %}
+
+                </div>
+
+
+                <div class="consent-row">
+
+                    <strong>Information Consent:</strong>
+
+                    {% if profile.information_consent_at %}
+                        <span class="consent-status">
+                            <i class="bi bi-check-circle-fill"></i>
+                            Accepted
+                        </span>
+                    {% else %}
+                        <span class="text-muted">No acceptance record available</span>
+                    {% endif %}
+
+                </div>
+
+            </section>
+
+
+
+            <!-- SAVE BUTTONS -->
+            <div class="d-flex justify-content-between flex-wrap gap-3 mb-5">
+
+                <a href="{{ url_for('individual_taxpayer_dashboard') }}"
+                   class="btn-back">
+                    <i class="bi bi-arrow-left"></i>
+                    Back to Dashboard
+                </a>
+
+                <button type="submit" class="btn-save">
+                    <i class="bi bi-check-circle"></i>
+                    Save Changes
+                </button>
+
+            </div>
+
+        </form>
+
+    </main>
+
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js">
+    </script>
+
+</body>
+</html>

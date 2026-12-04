@@ -1,0 +1,691 @@
+
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Tax Information | KCommercial</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css"
+          rel="stylesheet">
+
+    <style>
+        :root {
+            --green: #087f5b;
+            --dark: #003b32;
+            --light: #f4f8f6;
+            --text: #263b35;
+            --muted: #77857f;
+            --border: #e7eeea;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: var(--light);
+            color: var(--text);
+            font-family: Arial, sans-serif;
+        }
+
+        .sidebar {
+            width: 260px;
+            height: 100vh;
+            position: fixed;
+            top: 0;
+            left: 0;
+            background: var(--dark);
+            color: white;
+            padding: 25px 15px;
+            overflow-y: auto;
+            z-index: 1000;
+        }
+
+        .brand {
+            font-size: 23px;
+            font-weight: bold;
+            padding: 0 12px 25px;
+        }
+
+        .brand span { color: #48c78e; }
+
+        .menu-label {
+            color: #a9c6bc;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            padding: 15px 12px 8px;
+        }
+
+        .sidebar a {
+            display: block;
+            color: #dce9e4;
+            text-decoration: none;
+            padding: 11px 12px;
+            margin: 4px 0;
+            border-radius: 7px;
+            font-size: 14px;
+        }
+
+        .sidebar a:hover,
+        .sidebar a.active {
+            background: var(--green);
+            color: white;
+        }
+
+        .sidebar a i {
+            margin-right: 10px;
+            font-size: 16px;
+        }
+
+        .main {
+            margin-left: 260px;
+            padding: 25px 35px;
+        }
+
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .welcome h2 {
+            font-size: 25px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .welcome p {
+            color: var(--muted);
+            margin: 0;
+        }
+
+        .avatar {
+            width: 42px;
+            height: 42px;
+            background: #d8eee4;
+            color: var(--green);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            font-weight: bold;
+        }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .section { margin-top: 30px; }
+
+        .section-heading {
+            font-size: 19px;
+            font-weight: bold;
+            margin-bottom: 8px;
+        }
+
+        .section-note {
+            color: var(--muted);
+            font-size: 13px;
+            margin-bottom: 18px;
+        }
+
+        .card-box,
+        .feature-card {
+            background: white;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 22px;
+            height: 100%;
+            box-shadow: 0 2px 8px rgba(0,0,0,.025);
+        }
+
+        .feature-card {
+            transition: .2s;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(0,0,0,.06);
+        }
+
+        .feature-card > i {
+            color: var(--green);
+            font-size: 25px;
+        }
+
+        .feature-card h6 {
+            font-weight: bold;
+            margin-top: 14px;
+        }
+
+        .feature-card p {
+            color: var(--muted);
+            font-size: 13px;
+            min-height: 38px;
+        }
+
+        .info-value {
+            color: var(--dark);
+            font-weight: 600;
+            font-size: 14px;
+            overflow-wrap: anywhere;
+        }
+
+        .profile-row {
+            padding: 14px 0;
+            border-bottom: 1px solid #edf1ee;
+        }
+
+        .profile-row:last-child { border-bottom: none; }
+
+        .profile-row p {
+            color: var(--muted);
+            font-size: 13px;
+            margin: 5px 0 0;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+        }
+
+        .status-pending {
+            background: #fff3cd;
+            color: #856404;
+        }
+
+        .status-active {
+            background: #e2f5e9;
+            color: var(--green);
+        }
+
+        .status-neutral {
+            background: #edf1f3;
+            color: #53665d;
+        }
+
+        .btn-green {
+            display: inline-block;
+            background: var(--green);
+            color: white;
+            text-decoration: none;
+            border: none;
+            padding: 9px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+        }
+
+        .btn-green:hover {
+            background: #066749;
+            color: white;
+        }
+
+        .btn-outline-green {
+            display: inline-block;
+            color: var(--green);
+            border: 1px solid var(--green);
+            padding: 8px 15px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 13px;
+        }
+
+        .btn-outline-green:hover {
+            background: var(--green);
+            color: white;
+        }
+
+        .document-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 14px;
+        }
+
+        .document-icon {
+            width: 42px;
+            height: 42px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #e5f4ed;
+            color: var(--green);
+            border-radius: 9px;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        .document-item h6 {
+            font-size: 14px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .document-item p {
+            color: var(--muted);
+            font-size: 12px;
+            margin: 0;
+        }
+
+        footer {
+            margin-top: 45px;
+            padding: 20px 0;
+            color: #84918b;
+            font-size: 13px;
+            border-top: 1px solid #e4ebe7;
+        }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                width: 100%;
+                height: auto;
+                position: relative;
+            }
+
+            .main {
+                margin-left: 0;
+                padding: 20px 15px;
+            }
+
+            .topbar {
+                align-items: flex-start;
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+
+    <div class="brand">K<span>Commercial</span></div>
+
+    <div class="menu-label">Main Menu</div>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}">
+        <i class="bi bi-grid"></i> Dashboard
+    </a>
+
+    <a href="{{ url_for('individual_taxpayer_profile') }}">
+        <i class="bi bi-person-vcard"></i> My Profile
+    </a>
+
+    <a href="{{ url_for('tax_information') }}" class="active">
+        <i class="bi bi-file-earmark-person"></i> Tax Information
+    </a>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#income">
+        <i class="bi bi-wallet2"></i> Income & Earnings
+    </a>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#tax-returns">
+        <i class="bi bi-file-earmark-check"></i> Tax Returns
+    </a>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#documents">
+        <i class="bi bi-folder2-open"></i> My Documents
+    </a>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#tax-statements">
+        <i class="bi bi-receipt"></i> Tax Statements
+    </a>
+
+    <div class="menu-label">Tax Support</div>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#assistance">
+        <i class="bi bi-headset"></i> Request Assistance
+    </a>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#compliance">
+        <i class="bi bi-shield-check"></i> Compliance Checklist
+    </a>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#notifications">
+        <i class="bi bi-bell"></i> Notifications
+    </a>
+
+    <div class="menu-label">Account</div>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#activity">
+        <i class="bi bi-clock-history"></i> Activity History
+    </a>
+
+    <a href="{{ url_for('individual_taxpayer_dashboard') }}#settings">
+        <i class="bi bi-gear"></i> Settings
+    </a>
+
+    <a href="{{ url_for('logout') }}">
+        <i class="bi bi-box-arrow-right"></i> Logout
+    </a>
+
+</aside>
+
+
+<!-- MAIN CONTENT -->
+<main class="main">
+
+    <!-- TOP BAR -->
+    <div class="topbar">
+
+        <div class="welcome">
+            <h2>Tax Information</h2>
+            <p>Manage your SARS registration and tax administration details.</p>
+        </div>
+
+        <div class="user-profile">
+            <div class="avatar">
+                {{ first_name[:1]|upper if first_name else 'U' }}
+            </div>
+
+            <div>
+                <strong>{{ first_name }} {{ last_name }}</strong>
+                <div class="text-muted small">Individual Taxpayer</div>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- TAX REGISTRATION OVERVIEW -->
+    <section class="section">
+
+        <h5 class="section-heading">Tax Registration Overview</h5>
+
+        <p class="section-note">
+            Your tax registration information recorded on KCommercial.
+        </p>
+
+        <div class="row g-3">
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-person-badge"></i>
+                    <h6>SARS Tax Reference Number</h6>
+                    <p>Your personal income tax reference number.</p>
+
+                    <div class="info-value">
+                        {{ taxpayer.tax_reference or 'Not provided' }}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-person-check"></i>
+                    <h6>Taxpayer Classification</h6>
+                    <p>Your registered taxpayer category.</p>
+
+                    <div class="info-value">
+                        {{ taxpayer.taxpayer_type or 'Not provided' }}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-shield-check"></i>
+                    <h6>SARS Registration Verification</h6>
+                    <p>Confirmation of your registration status.</p>
+
+                    <div class="info-value">
+                        <span class="status status-pending">
+                            Not verified
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- TAX ADMINISTRATION -->
+    <section class="section">
+
+        <h5 class="section-heading">Tax Administration</h5>
+
+        <p class="section-note">
+            Information relating to your tax administration and registration.
+        </p>
+
+        <div class="card-box">
+
+            <div class="profile-row">
+                <strong>Personal Income Tax</strong>
+                <span class="float-end status status-pending">
+                    Verification pending
+                </span>
+                <p>
+                    Administration of your individual income tax registration.
+                </p>
+            </div>
+
+            <div class="profile-row">
+                <strong>Provisional Tax Classification</strong>
+                <span class="float-end status status-neutral">
+                    To be assessed
+                </span>
+                <p>
+                    Provisional tax obligations depend on your income and
+                    circumstances under current SARS rules.
+                </p>
+            </div>
+
+            <div class="profile-row">
+                <strong>Tax Practitioner Representation</strong>
+                <span class="float-end status status-neutral">
+                    Not assigned
+                </span>
+                <p>
+                    Details of an authorised tax practitioner, where applicable.
+                </p>
+            </div>
+
+            <div class="profile-row">
+                <strong>SARS Communication</strong>
+                <span class="float-end status status-neutral">
+                    Not connected
+                </span>
+                <p>
+                    Official SARS notices and registration correspondence.
+                </p>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- REGISTRATION DOCUMENTS -->
+    <section class="section">
+
+        <h5 class="section-heading">SARS Registration Documents</h5>
+
+        <p class="section-note">
+            Documents that may support your tax registration and administration.
+        </p>
+
+        <div class="row g-3">
+
+            <div class="col-md-6">
+                <div class="feature-card">
+                    <div class="document-item">
+                        <div class="document-icon">
+                            <i class="bi bi-file-earmark-check"></i>
+                        </div>
+                        <div>
+                            <h6>Tax Registration Confirmation</h6>
+                            <p>
+                                Confirmation of your personal income tax registration.
+                            </p>
+                            <span class="text-muted small">
+                                Document management pending
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="feature-card">
+                    <div class="document-item">
+                        <div class="document-icon">
+                            <i class="bi bi-file-earmark-text"></i>
+                        </div>
+                        <div>
+                            <h6>Tax Reference Confirmation</h6>
+                            <p>
+                                Supporting documentation showing your tax reference number.
+                            </p>
+                            <span class="text-muted small">
+                                Document management pending
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="feature-card">
+                    <div class="document-item">
+                        <div class="document-icon">
+                            <i class="bi bi-envelope-paper"></i>
+                        </div>
+                        <div>
+                            <h6>SARS Registration Correspondence</h6>
+                            <p>
+                                Official SARS notices relating to your registration.
+                            </p>
+                            <span class="text-muted small">
+                                Document management pending
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="feature-card">
+                    <div class="document-item">
+                        <div class="document-icon">
+                            <i class="bi bi-person-check"></i>
+                        </div>
+                        <div>
+                            <h6>Practitioner Authorisation</h6>
+                            <p>
+                                Records authorising a tax practitioner to represent you,
+                                where applicable.
+                            </p>
+                            <span class="text-muted small">
+                                Document management pending
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- TAXPAYER CLASSIFICATION -->
+    <section class="section">
+
+        <h5 class="section-heading">Taxpayer Classification</h5>
+
+        <div class="card-box">
+
+            <div class="profile-row">
+                <strong>Taxpayer Type</strong>
+                <p>
+                    {{ taxpayer.taxpayer_type or 'Not provided' }}
+                </p>
+            </div>
+
+            <div class="profile-row">
+                <strong>Employment Category</strong>
+                <p>
+                    {{ taxpayer.employment_status or 'Not provided' }}
+                </p>
+            </div>
+
+            <div class="profile-row">
+                <strong>Taxpayer Account</strong>
+                <p>Individual income taxpayer</p>
+            </div>
+
+            <div class="mt-3">
+                <a href="{{ url_for('individual_taxpayer_profile') }}"
+                   class="btn-green">
+                    <i class="bi bi-pencil-square me-1"></i>
+                    Update Profile Information
+                </a>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- VERIFICATION -->
+    <section class="section">
+
+        <h5 class="section-heading">SARS Verification & Integration</h5>
+
+        <div class="card-box">
+
+            <div class="d-flex align-items-start gap-3">
+                <div class="document-icon">
+                    <i class="bi bi-shield-lock"></i>
+                </div>
+
+                <div>
+                    <h6 class="fw-bold">SARS Connection Status</h6>
+
+                    <span class="status status-pending">
+                        Not connected
+                    </span>
+
+                    <p class="text-muted small mt-3 mb-0">
+                        KCommercial currently displays information recorded
+                        on its own platform. Official SARS registration,
+                        assessment and compliance information will only be
+                        displayed as verified after an authorised integration
+                        or verification process has been implemented.
+                    </p>
+                </div>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- FOOTER -->
+    <footer>
+        <div class="d-flex justify-content-between flex-wrap gap-2">
+            <span>© 2026 KCommercial (Pty) Ltd.</span>
+            <span>Individual Taxpayer Portal</span>
+        </div>
+    </footer>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+</body>
+</html>

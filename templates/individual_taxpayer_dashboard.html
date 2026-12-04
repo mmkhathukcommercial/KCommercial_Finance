@@ -1,0 +1,1226 @@
+
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Individual Taxpayer | KCommercial</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css"
+          rel="stylesheet">
+
+    <style>
+        :root {
+            --green: #087f5b;
+            --dark: #003b32;
+            --light: #f4f8f6;
+            --text: #263b35;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            background: var(--light);
+            color: var(--text);
+            font-family: Arial, sans-serif;
+        }
+
+        .sidebar {
+            width: 260px;
+            height: 100vh;
+            position: fixed;
+            top: 0;
+            left: 0;
+            background: var(--dark);
+            color: white;
+            padding: 25px 15px;
+            overflow-y: auto;
+            z-index: 1000;
+        }
+
+        .brand {
+            font-size: 23px;
+            font-weight: bold;
+            padding: 0 12px 25px;
+        }
+
+        .brand span { color: #48c78e; }
+
+        .menu-label {
+            color: #a9c6bc;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            padding: 15px 12px 8px;
+        }
+
+        .sidebar a {
+            display: block;
+            color: #dce9e4;
+            text-decoration: none;
+            padding: 11px 12px;
+            margin: 4px 0;
+            border-radius: 7px;
+            font-size: 14px;
+            transition: 0.2s;
+        }
+
+        .sidebar a:hover,
+        .sidebar a.active {
+            background: var(--green);
+            color: white;
+        }
+
+        .sidebar a i {
+            margin-right: 10px;
+            font-size: 16px;
+        }
+
+        .main {
+            margin-left: 260px;
+            padding: 25px 35px;
+        }
+
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+            gap: 15px;
+        }
+
+        .welcome h2 {
+            font-size: 25px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .welcome p {
+            color: #75847e;
+            margin: 0;
+        }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .avatar {
+            width: 42px;
+            height: 42px;
+            background: #d8eee4;
+            color: var(--green);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-radius: 50%;
+            font-weight: bold;
+        }
+
+        .card-box {
+            background: white;
+            padding: 22px;
+            border-radius: 12px;
+            border: 1px solid #e7eeea;
+            height: 100%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.025);
+        }
+
+        .stat-title {
+            color: #77857f;
+            font-size: 14px;
+        }
+
+        .stat-value {
+            font-size: 22px;
+            font-weight: bold;
+            margin-top: 10px;
+            color: var(--dark);
+        }
+
+        .stat-icon {
+            width: 43px;
+            height: 43px;
+            border-radius: 10px;
+            background: #e5f4ed;
+            color: var(--green);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+        }
+
+        .section {
+            margin-top: 35px;
+            scroll-margin-top: 25px;
+        }
+
+        .section-heading {
+            font-size: 19px;
+            font-weight: bold;
+            margin-bottom: 18px;
+        }
+
+        .feature-card {
+            background: white;
+            border: 1px solid #e7eeea;
+            border-radius: 12px;
+            padding: 22px;
+            height: 100%;
+            transition: 0.2s;
+        }
+
+        .feature-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.06);
+        }
+
+        .feature-card > i {
+            font-size: 25px;
+            color: var(--green);
+        }
+
+        .feature-card h6 {
+            margin-top: 15px;
+            font-weight: bold;
+        }
+
+        .feature-card p {
+            font-size: 13px;
+            color: #77857f;
+            min-height: 38px;
+        }
+
+        .btn-green {
+            background: var(--green);
+            color: white;
+            border: none;
+            padding: 9px 16px;
+            border-radius: 6px;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 13px;
+        }
+
+        .btn-green:hover {
+            background: #066749;
+            color: white;
+        }
+
+        .btn-outline-green {
+            color: var(--green);
+            border: 1px solid var(--green);
+            padding: 8px 15px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 13px;
+        }
+
+        .btn-outline-green:hover {
+            background: var(--green);
+            color: white;
+        }
+
+        .profile-row {
+            padding: 13px 0;
+            border-bottom: 1px solid #edf1ee;
+        }
+
+        .profile-row:last-child { border-bottom: none; }
+
+        .profile-label {
+            color: #77857f;
+            font-size: 13px;
+        }
+
+        .profile-value {
+            font-weight: 600;
+            overflow-wrap: anywhere;
+        }
+
+        .status {
+            background: #e2f5e9;
+            color: #087f5b;
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 35px 15px;
+            color: #77857f;
+        }
+
+        .empty-state i {
+            font-size: 35px;
+            color: #9aada5;
+        }
+
+        .table thead th {
+            background: #f4f8f6;
+            color: #53665d;
+            font-size: 13px;
+        }
+
+        .table td {
+            font-size: 13px;
+            vertical-align: middle;
+        }
+
+        .section-note {
+            color: #77857f;
+            font-size: 13px;
+            margin-bottom: 18px;
+        }
+
+        .info-value {
+            font-weight: 600;
+            color: var(--dark);
+            font-size: 14px;
+            overflow-wrap: anywhere;
+        }
+
+        .service-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 0;
+            border-bottom: 1px solid #edf1ee;
+            font-size: 14px;
+        }
+
+        .service-item:last-child {
+            border-bottom: none;
+        }
+
+        .service-item i {
+            color: var(--green);
+            font-size: 17px;
+        }
+
+        footer {
+            margin-top: 45px;
+            padding: 20px 0;
+            color: #84918b;
+            font-size: 13px;
+            border-top: 1px solid #e4ebe7;
+        }
+
+        html { scroll-behavior: smooth; }
+
+        @media (max-width: 768px) {
+            .sidebar {
+                width: 100%;
+                height: auto;
+                position: relative;
+            }
+
+            .main {
+                margin-left: 0;
+                padding: 20px 15px;
+            }
+
+            .topbar {
+                align-items: flex-start;
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+
+    <div class="brand">
+        K<span>Commercial</span>
+    </div>
+
+    <div class="menu-label">Main Menu</div>
+
+    <a href="#dashboard" class="active">
+        <i class="bi bi-grid"></i> Dashboard
+    </a>
+
+    <!-- Opens the separate editable profile page -->
+    <!-- My Profile -->
+   <!-- My Profile -->
+   <a href="{{ url_for('individual_taxpayer_profile') }}"
+   class="nav-link">
+       <i class="bi bi-person-vcard"></i>
+    <span>My Profile</span>
+    </a>
+
+    <a href="{{ url_for('tax_information') }}"
+    class=""nav-link>
+        <i class="bi bi-file-earmark-person"></i> Tax Information
+    </a>
+
+    <a href="#income">
+        <i class="bi bi-wallet2"></i> Income & Earnings
+    </a>
+
+    <a href="#tax-returns">
+        <i class="bi bi-file-earmark-check"></i> Tax Returns
+    </a>
+
+    <a href="#documents">
+        <i class="bi bi-folder2-open"></i> My Documents
+    </a>
+
+    <a href="#tax-statements">
+        <i class="bi bi-receipt"></i> Tax Statements
+    </a>
+
+    <div class="menu-label">Tax Support</div>
+
+    <a href="#assistance">
+        <i class="bi bi-headset"></i> Request Assistance
+    </a>
+
+    <a href="#compliance">
+        <i class="bi bi-shield-check"></i> Compliance Checklist
+    </a>
+
+    <a href="#notifications">
+        <i class="bi bi-bell"></i> Notifications
+    </a>
+
+    <div class="menu-label">Account</div>
+
+    <a href="#activity">
+        <i class="bi bi-clock-history"></i> Activity History
+    </a>
+
+    <a href="#settings">
+        <i class="bi bi-gear"></i> Settings
+    </a>
+
+    <a href="{{ url_for('logout') }}">
+        <i class="bi bi-box-arrow-right"></i> Logout
+    </a>
+
+</aside>
+
+
+<!-- MAIN CONTENT -->
+<main class="main">
+
+    <!-- TOP BAR -->
+    <div class="topbar">
+
+        <div class="welcome">
+            <h2>Welcome, {{ first_name }}!</h2>
+            <p>Manage your personal tax information from one place.</p>
+        </div>
+
+        <div class="user-profile">
+
+            <div class="avatar">
+                {{ first_name[:1]|upper if first_name else 'U' }}
+            </div>
+
+            <div>
+                <strong>{{ first_name }} {{ last_name }}</strong>
+                <div class="text-muted small">Individual Taxpayer</div>
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- DASHBOARD -->
+    <section id="dashboard">
+
+        <h5 class="section-heading">Dashboard Overview</h5>
+
+        <div class="row g-3">
+
+            <div class="col-md-4">
+                <div class="card-box">
+                    <div class="d-flex justify-content-between">
+                        <div>
+                            <div class="stat-title">Account Status</div>
+                            <div class="stat-value">
+                                <span class="status">Active</span>
+                            </div>
+                        </div>
+
+                        <div class="stat-icon">
+                            <i class="bi bi-person-check"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card-box">
+                    <div class="d-flex justify-content-between">
+                        <div>
+                            <div class="stat-title">Tax Returns</div>
+                            <div class="stat-value">View Returns</div>
+                        </div>
+
+                        <div class="stat-icon">
+                            <i class="bi bi-file-earmark-check"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card-box">
+                    <div class="d-flex justify-content-between">
+                        <div>
+                            <div class="stat-title">Tax Services</div>
+                            <div class="stat-value">
+                                {{ taxpayer.tax_services|length }}
+                                Selected
+                            </div>
+                        </div>
+
+                        <div class="stat-icon">
+                            <i class="bi bi-calculator"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+
+        <!-- QUICK ACCESS -->
+        <div class="section">
+
+            <h5 class="section-heading">Quick Access</h5>
+
+            <div class="row g-3">
+
+                <div class="col-md-4">
+                    <div class="feature-card">
+                        <i class="bi bi-person-vcard"></i>
+                        <h6>Personal Profile</h6>
+                        <p>View and update your personal information.</p>
+
+                        <a href="{{ url_for('individual_taxpayer_profile') }}"
+                           class="btn-green">
+                            Edit Profile
+                        </a>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="feature-card">
+                        <i class="bi bi-file-earmark-text"></i>
+                        <h6>Tax Returns</h6>
+                        <p>View and track your tax return progress.</p>
+
+                        <a href="#tax-returns" class="btn-green">
+                            View Returns
+                        </a>
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <div class="feature-card">
+                        <i class="bi bi-headset"></i>
+                        <h6>Tax Assistance</h6>
+                        <p>Request help from a tax practitioner.</p>
+
+                        <a href="#assistance" class="btn-green">
+                            Get Assistance
+                        </a>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+    </section>
+
+
+    <!-- PROFILE -->
+    <section class="section" id="profile">
+
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+
+            <h5 class="section-heading mb-0">My Personal Profile</h5>
+
+            <a href="{{ url_for('individual_taxpayer_profile') }}"
+               class="btn-green">
+                <i class="bi bi-pencil-square"></i> Edit Profile
+            </a>
+
+        </div>
+
+        <div class="card-box">
+
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h6 class="fw-bold mb-0">Account Information</h6>
+                <span class="status">Active Account</span>
+            </div>
+
+            <div class="row">
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">First Name</div>
+                        <div class="profile-value">
+                            {{ taxpayer.first_name or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Surname</div>
+                        <div class="profile-value">
+                            {{ taxpayer.last_name or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Email Address</div>
+                        <div class="profile-value">
+                            {{ taxpayer.email or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Mobile Number</div>
+                        <div class="profile-value">
+                            {{ taxpayer.phone_number or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Identity Type</div>
+                        <div class="profile-value">
+                            {{ taxpayer.identity_type or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Identity Number</div>
+                        <div class="profile-value">
+                            {{ taxpayer.identity_number or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Date of Birth</div>
+                        <div class="profile-value">
+                            {{ taxpayer.date_of_birth or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Account Type</div>
+                        <div class="profile-value">Individual Taxpayer</div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Residential Address</div>
+                        <div class="profile-value">
+                            {{ taxpayer.residential_address or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">City</div>
+                        <div class="profile-value">
+                            {{ taxpayer.city or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-md-6">
+                    <div class="profile-row">
+                        <div class="profile-label">Province</div>
+                        <div class="profile-value">
+                            {{ taxpayer.province or 'Not provided' }}
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- TAX INFORMATION -->
+    <section class="section" id="tax-information">
+
+        <h5 class="section-heading">Tax Information</h5>
+
+        <p class="section-note">
+            View your personal tax registration information.
+        </p>
+
+        <div class="row g-3">
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-person-badge"></i>
+                    <h6>SARS Tax Number</h6>
+                    <p>Your registered personal income tax reference number.</p>
+
+                    <div class="info-value">
+                        {{ taxpayer.tax_reference or 'Not provided' }}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-shield-check"></i>
+                    <h6>Taxpayer Type</h6>
+                    <p>Your registered taxpayer category.</p>
+
+                    <div class="info-value">
+                        {{ taxpayer.taxpayer_type or 'Not provided' }}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-briefcase"></i>
+                    <h6>Employment Status</h6>
+                    <p>Your current employment category.</p>
+
+                    <div class="info-value">
+                        {{ taxpayer.employment_status or 'Not provided' }}
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- INCOME -->
+    <section class="section" id="income">
+
+        <h5 class="section-heading">Income & Earnings</h5>
+
+        <p class="section-note">
+            These are the income sources you selected when registering your taxpayer profile.
+        </p>
+
+        <div class="row g-3">
+
+            {% if taxpayer.income_sources %}
+
+                {% for source in taxpayer.income_sources %}
+
+                    <div class="col-md-4">
+
+                        <div class="feature-card">
+
+                            {% if source == 'Salary' %}
+                                <i class="bi bi-briefcase"></i>
+                                <h6>Employment Income</h6>
+                                <p>Salary, wages and employment-related earnings.</p>
+
+                            {% elif source == 'Business' %}
+                                <i class="bi bi-shop"></i>
+                                <h6>Business Income</h6>
+                                <p>Income earned through business or self-employment.</p>
+
+                            {% elif source == 'Rental' %}
+                                <i class="bi bi-house"></i>
+                                <h6>Rental Income</h6>
+                                <p>Income received from rental properties.</p>
+
+                            {% elif source == 'Investment' %}
+                                <i class="bi bi-graph-up"></i>
+                                <h6>Investment Income</h6>
+                                <p>Interest, dividends and investment returns.</p>
+
+                            {% elif source == 'Pension' %}
+                                <i class="bi bi-piggy-bank"></i>
+                                <h6>Pension Income</h6>
+                                <p>Pension and retirement-related income.</p>
+
+                            {% else %}
+                                <i class="bi bi-three-dots"></i>
+                                <h6>{{ source }}</h6>
+                                <p>Other income source declared by you.</p>
+                            {% endif %}
+
+                        </div>
+
+                    </div>
+
+                {% endfor %}
+
+            {% else %}
+
+                <div class="col-12">
+                    <div class="card-box">
+                        <div class="empty-state">
+                            <i class="bi bi-wallet2"></i>
+                            <h6 class="mt-3">No income sources recorded</h6>
+                            <p class="small">
+                                Update your profile to add your income sources.
+                            </p>
+
+                            <a href="{{ url_for('individual_taxpayer_profile') }}"
+                               class="btn-green">
+                                Update Profile
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+            {% endif %}
+
+        </div>
+
+    </section>
+
+
+    <!-- TAX SERVICES -->
+    <section class="section" id="tax-services">
+
+        <h5 class="section-heading">My Tax Services</h5>
+
+        <p class="section-note">
+            These are the tax services you selected during registration.
+        </p>
+
+        <div class="card-box">
+
+            {% if taxpayer.tax_services %}
+
+                {% for service in taxpayer.tax_services %}
+
+                    <div class="service-item">
+                        <i class="bi bi-check-circle-fill"></i>
+                        <span>{{ service }}</span>
+                    </div>
+
+                {% endfor %}
+
+            {% else %}
+
+                <div class="empty-state">
+                    <i class="bi bi-calculator"></i>
+                    <h6 class="mt-3">No tax services selected</h6>
+                    <p class="small">
+                        Visit your profile to select the services you require.
+                    </p>
+
+                    <a href="{{ url_for('individual_taxpayer_profile') }}"
+                       class="btn-green">
+                        Update Profile
+                    </a>
+                </div>
+
+            {% endif %}
+
+        </div>
+
+    </section>
+
+
+    <!-- TAX RETURNS -->
+    <section class="section" id="tax-returns">
+
+        <h5 class="section-heading">My Tax Returns</h5>
+
+        <p class="section-note">
+            Manage your personal income tax returns (ITR12).
+        </p>
+
+        <div class="card-box">
+
+            <div class="table-responsive">
+
+                <table class="table table-hover">
+
+                    <thead>
+                        <tr>
+                            <th>Tax Year</th>
+                            <th>Return Type</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        <tr>
+                            <td>2026</td>
+                            <td>ITR12</td>
+                            <td>
+                                <span class="badge text-bg-secondary">
+                                    Not started
+                                </span>
+                            </td>
+                            <td>
+                                <span class="text-muted">Awaiting setup</span>
+                            </td>
+                        </tr>
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            <div class="alert alert-info small mb-0">
+                Your tax return records will appear here when connected to the tax management system.
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- DOCUMENTS -->
+    <section class="section" id="documents">
+
+        <h5 class="section-heading">My Documents</h5>
+
+        <p class="section-note">
+            Access and manage documents required for personal tax administration.
+        </p>
+
+        <div class="row g-3">
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-file-earmark-pdf"></i>
+                    <h6>IRP5 / IT3(a)</h6>
+                    <p>Employment tax certificates.</p>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-heart-pulse"></i>
+                    <h6>Medical Aid Certificates</h6>
+                    <p>Medical scheme tax certificates.</p>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-piggy-bank"></i>
+                    <h6>Retirement Certificates</h6>
+                    <p>Retirement annuity and pension contribution records.</p>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-bank"></i>
+                    <h6>Investment Certificates</h6>
+                    <p>Interest and investment income records.</p>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-file-earmark-check"></i>
+                    <h6>Tax Assessments</h6>
+                    <p>Previous SARS assessment documents.</p>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-folder-plus"></i>
+                    <h6>Supporting Documents</h6>
+                    <p>Other documents supporting your tax returns.</p>
+                </div>
+            </div>
+
+        </div>
+
+        <div class="empty-state">
+            <i class="bi bi-folder2-open"></i>
+            <h6 class="mt-3">Document management not connected</h6>
+            <p class="small">
+                Uploaded documents will appear here once the document management feature is implemented.
+            </p>
+        </div>
+
+    </section>
+
+
+    <!-- TAX STATEMENTS -->
+    <section class="section" id="tax-statements">
+
+        <h5 class="section-heading">Tax Statements</h5>
+
+        <div class="row g-3">
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-file-earmark-text"></i>
+                    <h6>Tax Assessment</h6>
+                    <p>View your personal income tax assessments.</p>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-receipt"></i>
+                    <h6>Tax Account Statement</h6>
+                    <p>View your available tax account statements.</p>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-credit-card"></i>
+                    <h6>Payment History</h6>
+                    <p>View recorded tax payments and outstanding balances.</p>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="feature-card">
+                    <i class="bi bi-arrow-counterclockwise"></i>
+                    <h6>Tax Refunds</h6>
+                    <p>Track available tax refund information.</p>
+                </div>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- REQUEST ASSISTANCE -->
+    <section class="section" id="assistance">
+
+        <h5 class="section-heading">Request Assistance</h5>
+
+        <p class="section-note">
+            Submit requests to your assigned tax practitioner.
+        </p>
+
+        <div class="row g-3">
+
+            <div class="col-md-6">
+                <div class="feature-card">
+                    <i class="bi bi-file-earmark-check"></i>
+                    <h6>Tax Return Assistance</h6>
+                    <p>Request help preparing or reviewing your ITR12.</p>
+                    <span class="text-muted small">Request feature pending</span>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="feature-card">
+                    <i class="bi bi-shield-check"></i>
+                    <h6>Tax Compliance Assistance</h6>
+                    <p>Request help resolving outstanding tax matters.</p>
+                    <span class="text-muted small">Request feature pending</span>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="feature-card">
+                    <i class="bi bi-chat-dots"></i>
+                    <h6>SARS Queries</h6>
+                    <p>Request help with SARS correspondence and enquiries.</p>
+                    <span class="text-muted small">Request feature pending</span>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="feature-card">
+                    <i class="bi bi-calendar-event"></i>
+                    <h6>Book a Consultation</h6>
+                    <p>Request an appointment with a tax practitioner.</p>
+                    <span class="text-muted small">Request feature pending</span>
+                </div>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- COMPLIANCE -->
+    <section class="section" id="compliance">
+
+        <h5 class="section-heading">Tax Compliance Checklist</h5>
+
+        <div class="card-box">
+
+            <div class="profile-row">
+                <strong>Personal Income Tax Registration</strong>
+                <span class="float-end text-muted small">
+                    Verification pending
+                </span>
+            </div>
+
+            <div class="profile-row">
+                <strong>Outstanding Tax Returns</strong>
+                <span class="float-end text-muted small">
+                    Not checked
+                </span>
+            </div>
+
+            <div class="profile-row">
+                <strong>Supporting Documents</strong>
+                <span class="float-end text-muted small">
+                    Not checked
+                </span>
+            </div>
+
+            <div class="profile-row">
+                <strong>Tax Account Status</strong>
+                <span class="float-end text-muted small">
+                    Not checked
+                </span>
+            </div>
+
+            <p class="text-muted small mt-3 mb-0">
+                Compliance statuses must be obtained from verified records or reviewed by an authorised practitioner. These are not live SARS results.
+            </p>
+
+        </div>
+
+    </section>
+
+
+    <!-- NOTIFICATIONS -->
+    <section class="section" id="notifications">
+
+        <h5 class="section-heading">Notifications</h5>
+
+        <div class="card-box">
+
+            <div class="empty-state">
+                <i class="bi bi-bell"></i>
+                <h6 class="mt-3">No new notifications</h6>
+                <p class="small">
+                    Tax reminders and practitioner updates will appear here.
+                </p>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- ACTIVITY HISTORY -->
+    <section class="section" id="activity">
+
+        <h5 class="section-heading">Activity History</h5>
+
+        <div class="card-box">
+
+            <div class="empty-state">
+                <i class="bi bi-clock-history"></i>
+                <h6 class="mt-3">No activity records available</h6>
+                <p class="small">
+                    Your document uploads, tax requests and account activities will appear here.
+                </p>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- SETTINGS -->
+    <section class="section" id="settings">
+
+        <h5 class="section-heading">Account Settings</h5>
+
+        <div class="card-box">
+
+            <div class="profile-row">
+                <strong>Personal Information</strong>
+                <p class="text-muted small mb-0">
+                    Manage your personal account information.
+                </p>
+
+                <a href="{{ url_for('individual_taxpayer_profile') }}"
+                   class="btn-outline-green mt-2 d-inline-block">
+                    Edit Personal Information
+                </a>
+            </div>
+
+            <div class="profile-row">
+                <strong>Password and Security</strong>
+                <p class="text-muted small mb-0">
+                    Manage your account security and password.
+                </p>
+            </div>
+
+            <div class="profile-row">
+                <strong>Privacy and Permissions</strong>
+                <p class="text-muted small mb-0">
+                    Manage access to your personal information.
+                </p>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- FOOTER -->
+    <footer>
+
+        <div class="d-flex justify-content-between flex-wrap gap-2">
+            <span>© 2026 KCommercial (Pty) Ltd.</span>
+            <span>Individual Taxpayer Portal</span>
+        </div>
+
+    </footer>
+
+</main>
+
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+    // Highlight the selected sidebar section.
+    const sidebarLinks = document.querySelectorAll('.sidebar a[href^="#"]');
+
+    sidebarLinks.forEach(link => {
+        link.addEventListener('click', function () {
+            sidebarLinks.forEach(item => item.classList.remove('active'));
+            this.classList.add('active');
+        });
+    });
+</script>
+
+</body>
+</html>
