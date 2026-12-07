@@ -1,21 +1,25 @@
+
 from flask import Flask, render_template, request, redirect, url_for, session, flash
 from mysql.connector import Error
 from db import get_db_connection
 from dotenv import load_dotenv
 from werkzeug.security import generate_password_hash, check_password_hash
+from functools import wraps
 from datetime import datetime, date, timedelta
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal
 import os
 import re
 import calendar
 
-
+# Load database environment variables
 load_dotenv()
 
 app = Flask(__name__)
 
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(minutes=15)
 app.config['SESSION_REFRESH_EACH_REQUEST'] = True
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 app.secret_key = os.getenv("SECRET_KEY")
 
@@ -23,22 +27,31 @@ if not app.secret_key:
     raise RuntimeError("SECRET_KEY is missing from your .env file")
 
 
-# <Password Validation>
+# ============================================================
+# PASSWORD VALIDATION
+# ============================================================
 
 def valid_password(password):
     return (
         len(password) >= 8
-        and re.search(r'[A-Za-z]', password)
-        and re.search(r'[0-9]', password)
-        and re.search(r'[^A-Za-z0-9]', password)
+        and bool(re.search(r'[A-Za-z]', password))
+        and bool(re.search(r'[0-9]', password))
+        and bool(re.search(r'[^A-Za-z0-9]', password))
     )
 
 
-# <Role Management>
+# ============================================================
+# ROLE MANAGEMENT
+# ============================================================
 
 def get_role_id(cursor, role_name):
+
     cursor.execute(
-        "SELECT role_id FROM roles WHERE role_name = %s",
+        """
+        SELECT role_id
+        FROM roles
+        WHERE role_name = %s
+        """,
         (role_name,)
     )
 
@@ -50,7 +63,9 @@ def get_role_id(cursor, role_name):
     return role[0]
 
 
-# <User Validation>
+# ============================================================
+# USER VALIDATION
+# ============================================================
 
 def check_existing_user(cursor, email, identity_number):
     cursor.execute(
@@ -832,11 +847,14 @@ def save_company_configuration(cursor, company_id, configuration):
     )
 
 
-# <Default Chart of Accounts>
+# ============================================================
+# DEFAULT CHART OF ACCOUNTS
+# ============================================================
 
 def create_default_chart_of_accounts(cursor, company_id):
 
     default_accounts = [
+        # Assets
         ('1000', 'Cash', 'Asset', 'Current Asset'),
         ('1010', 'Bank', 'Asset', 'Current Asset'),
         ('1100', 'Accounts Receivable', 'Asset', 'Current Asset'),
@@ -887,7 +905,9 @@ def create_default_chart_of_accounts(cursor, company_id):
     )
 
 
-# <Available Public Account Types>
+# ============================================================
+# AVAILABLE PUBLIC ACCOUNT TYPES
+# ============================================================
 
 ACCOUNT_TYPES = {
     'business-owner': 'Business Owner',
@@ -897,21 +917,27 @@ ACCOUNT_TYPES = {
 }
 
 
-# <Home Page>
+# ============================================================
+# HOME PAGE
+# ============================================================
 
 @app.route('/')
 def home():
     return render_template('index.html')
 
 
-# <Registration Page>
+# ============================================================
+# REGISTRATION PAGE
+# ============================================================
 
 @app.route('/register')
 def register():
     return render_template('register.html')
 
 
-# <Sign Up Page>
+# ============================================================
+# SIGN UP PAGE
+# ============================================================
 
 @app.route('/signup', methods=['GET', 'POST'])
 def signup():
@@ -925,13 +951,15 @@ def signup():
         return redirect(url_for('login'))
 
     return render_template(
-        'sign.html',
+        'signup.html',
         account_type=account_type,
         label=ACCOUNT_TYPES[account_type]
     )
 
 
-# <Login>
+# ============================================================
+# LOGIN
+# ============================================================
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
@@ -968,15 +996,15 @@ def login():
                 (email,)
             )
 
-            user_accounts = cursor.fetchall()
+            user = cursor.fetchall()
 
-            if not user_accounts:
+            if not user:
                 flash("Invalid email or password.", "error")
                 return redirect(url_for('login'))
 
             valid_user = None
 
-            for account in user_accounts:
+            for account in user:
                 if check_password_hash(account['password_hash'], password):
                     valid_user = account
                     break
@@ -1012,31 +1040,29 @@ def login():
                 flash("Your account role is not recognised.", "error")
                 return redirect(url_for('login'))
 
-        except Error as e:
-            print('Login database error:', e)
-            flash('Unable to log in at the moment. Please try again.', 'error')
-            return redirect(url_for('login'))
-
         finally:
-            if cursor:
-                cursor.close()
-
-            if connection and connection.is_connected():
-                connection.close()
+            cursor.close()
+            connection.close()
 
     return render_template('login.html')
 
 
-# <Logout>
+# ============================================================
+# LOGOUT
+# ============================================================
 
 @app.route('/logout')
 def logout():
     session.clear()
+
     flash("You have successfully logged out.", "login_success")
+
     return redirect(url_for('login'))
 
 
-# <Business Owner Registration>
+# ============================================================
+# BUSINESS OWNER REGISTRATION
+# ============================================================
 
 @app.route('/businessOwner_register', methods=['GET', 'POST'])
 def businessOwner_register():
@@ -1047,6 +1073,7 @@ def businessOwner_register():
         cursor = None
 
         try:
+
             first_name = request.form.get('first_name', '').strip()
             surname = request.form.get('surname', '').strip()
             id_number = request.form.get('id_number', '').strip()
@@ -1249,10 +1276,13 @@ def businessOwner_register():
 
             connection = get_db_connection()
             cursor = connection.cursor()
+
             connection.start_transaction()
 
             duplicate_message = check_existing_user(
-                cursor, email, id_number
+                cursor,
+                email,
+                id_number
             )
 
             if duplicate_message:
@@ -1261,6 +1291,7 @@ def businessOwner_register():
                 return render_template('businessOwner_register.html')
 
             if registration_number:
+
                 cursor.execute(
                     """
                     SELECT company_id
@@ -1272,10 +1303,12 @@ def businessOwner_register():
 
                 if cursor.fetchone():
                     connection.rollback()
+
                     flash(
                         'This company registration number is already registered.',
                         'error'
                     )
+
                     return render_template('businessOwner_register.html')
 
             role_id = get_role_id(cursor, 'Business Owner')
@@ -1414,7 +1447,9 @@ def businessOwner_register():
     return render_template('businessOwner_register.html')
 
 
-# <Accountant / Bookkeeper Registration>
+# ============================================================
+# ACCOUNTANT / BOOKKEEPER REGISTRATION
+# ============================================================
 
 @app.route('/accountantBookkeeper_register', methods=['GET', 'POST'])
 def accountantBookkeeper_register():
@@ -1425,6 +1460,7 @@ def accountantBookkeeper_register():
         cursor = None
 
         try:
+
             first_name = request.form.get('first_name', '').strip()
             surname = request.form.get('surname', '').strip()
             id_number = request.form.get('id_number', '').strip()
@@ -1434,16 +1470,25 @@ def accountantBookkeeper_register():
 
             professional_role = request.form.get('professional_role', '')
             qualification = request.form.get('qualification', '')
-            qualification_name = request.form.get('qualification_name', '').strip()
+            qualification_name = request.form.get(
+                'qualification_name', ''
+            ).strip()
+
             institution = request.form.get('institution', '').strip()
             completion_year = request.form.get('completion_year', '')
 
             professional_body = request.form.get('professional_body', '')
-            membership_number = request.form.get('membership_number', '').strip()
+            membership_number = request.form.get(
+                'membership_number', ''
+            ).strip()
+
             professional_status = request.form.get('professional_status', '')
 
             experience = request.form.get('experience', '')
-            current_employer = request.form.get('current_employer', '').strip()
+            current_employer = request.form.get(
+                'current_employer', ''
+            ).strip()
+
             job_title = request.form.get('job_title', '').strip()
 
             services = request.form.getlist('services')
@@ -1465,7 +1510,10 @@ def accountantBookkeeper_register():
                 return render_template('accountantBookkeeper_register.html')
 
             if not re.fullmatch(r'[0-9]{13}', id_number):
-                flash('Enter a valid 13-digit South African ID number.', 'error')
+                flash(
+                    'Enter a valid 13-digit South African ID number.',
+                    'error'
+                )
                 return render_template('accountantBookkeeper_register.html')
 
             if not re.fullmatch(r'[0-9]{10}', mobile):
@@ -1490,17 +1538,29 @@ def accountantBookkeeper_register():
 
             if terms != 'accepted' or privacy != 'accepted' \
                     or verification_consent != 'accepted':
-                flash('Please accept all required terms and consents.', 'error')
+
+                flash(
+                    'Please accept all required terms and consents.',
+                    'error'
+                )
+
                 return render_template('accountantBookkeeper_register.html')
 
             try:
                 completion_year = int(completion_year)
+
             except ValueError:
-                flash('Enter a valid qualification completion year.', 'error')
+                flash(
+                    'Enter a valid qualification completion year.',
+                    'error'
+                )
                 return render_template('accountantBookkeeper_register.html')
 
             if completion_year < 1950 or completion_year > 2099:
-                flash('Enter a valid qualification completion year.', 'error')
+                flash(
+                    'Enter a valid qualification completion year.',
+                    'error'
+                )
                 return render_template('accountantBookkeeper_register.html')
 
             allowed_services = {
@@ -1520,10 +1580,13 @@ def accountantBookkeeper_register():
 
             connection = get_db_connection()
             cursor = connection.cursor()
+
             connection.start_transaction()
 
             duplicate_message = check_existing_user(
-                cursor, email, id_number
+                cursor,
+                email,
+                id_number
             )
 
             if duplicate_message:
@@ -1543,9 +1606,16 @@ def accountantBookkeeper_register():
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
-                    first_name, surname, email, mobile,
-                    'SA_ID', id_number, password_hash,
-                    'active', accepted_at, accepted_at
+                    first_name,
+                    surname,
+                    email,
+                    mobile,
+                    'SA_ID',
+                    id_number,
+                    password_hash,
+                    'active',
+                    accepted_at,
+                    accepted_at
                 )
             )
 
@@ -1567,19 +1637,33 @@ def accountantBookkeeper_register():
                 )
                 """,
                 (
-                    user_id, address, professional_role,
-                    qualification, qualification_name, institution,
-                    completion_year, professional_body or None,
-                    membership_number or None, professional_status or None,
-                    experience, current_employer or None, job_title or None,
-                    accepted_at, accepted_at, accepted_at
+                    user_id,
+                    address,
+                    professional_role,
+                    qualification,
+                    qualification_name,
+                    institution,
+                    completion_year,
+                    professional_body or None,
+                    membership_number or None,
+                    professional_status or None,
+                    experience,
+                    current_employer or None,
+                    job_title or None,
+                    accepted_at,
+                    accepted_at,
+                    accepted_at
                 )
             )
 
             for service in services:
+
                 cursor.execute(
                     """
-                    INSERT INTO accountant_services (user_id, service_name)
+                    INSERT INTO accountant_services (
+                        user_id,
+                        service_name
+                    )
                     VALUES (%s, %s)
                     """,
                     (user_id, service)
@@ -1620,6 +1704,7 @@ def accountantBookkeeper_register():
                 connection.rollback()
 
             print('Accountant registration error:', e)
+
             flash('Registration could not be completed. Please try again.', 'error')
 
         finally:
@@ -1633,7 +1718,9 @@ def accountantBookkeeper_register():
     return render_template('accountantBookkeeper_register.html')
 
 
-# <Individual Taxpayer Registration>
+# ============================================================
+# INDIVIDUAL TAXPAYER REGISTRATION
+# ============================================================
 
 @app.route('/individualTaxpayer_register', methods=['GET', 'POST'])
 def individualTaxpayer_register():
@@ -1642,18 +1729,37 @@ def individualTaxpayer_register():
 
         first_name = request.form.get('first_name', '').strip()
         surname = request.form.get('surname', '').strip()
-        identity_type = request.form.get('identity_type', '').strip()
-        identity_number = request.form.get('identity_number', '').strip()
-        date_of_birth = request.form.get('date_of_birth', '').strip()
+
+        identity_type = request.form.get(
+            'identity_type', ''
+        ).strip()
+
+        identity_number = request.form.get(
+            'identity_number', ''
+        ).strip()
+
+        date_of_birth = request.form.get(
+            'date_of_birth', ''
+        ).strip()
+
         mobile = request.form.get('mobile', '').strip()
         email = request.form.get('email', '').strip().lower()
         address = request.form.get('address', '').strip()
         city = request.form.get('city', '').strip()
         province = request.form.get('province', '').strip()
 
-        tax_reference = request.form.get('tax_reference', '').strip() or None
-        taxpayer_type = request.form.get('taxpayer_type', '').strip()
-        employment_status = request.form.get('employment_status', '').strip()
+        tax_reference = request.form.get(
+            'tax_reference', ''
+        ).strip() or None
+
+        taxpayer_type = request.form.get(
+            'taxpayer_type', ''
+        ).strip()
+
+        employment_status = request.form.get(
+            'employment_status', ''
+        ).strip()
+
         additional_information = request.form.get(
             'additional_information', ''
         ).strip()
@@ -1669,9 +1775,20 @@ def individualTaxpayer_register():
         information_consent = request.form.get('information_consent')
 
         required_fields = [
-            first_name, surname, identity_type, identity_number,
-            date_of_birth, mobile, email, address, city, province,
-            taxpayer_type, employment_status, password, confirm_password
+            first_name,
+            surname,
+            identity_type,
+            identity_number,
+            date_of_birth,
+            mobile,
+            email,
+            address,
+            city,
+            province,
+            taxpayer_type,
+            employment_status,
+            password,
+            confirm_password
         ]
 
         if not all(required_fields):
@@ -1704,7 +1821,11 @@ def individualTaxpayer_register():
             return render_template('individualTaxpayer_register.html')
 
         try:
-            dob = datetime.strptime(date_of_birth, '%Y-%m-%d').date()
+
+            dob = datetime.strptime(
+                date_of_birth,
+                '%Y-%m-%d'
+            ).date()
 
             if dob >= date.today():
                 flash('Please enter a valid date of birth.', 'error')
@@ -1727,22 +1848,35 @@ def individualTaxpayer_register():
             return render_template('individualTaxpayer_register.html')
 
         allowed_taxpayer_types = {
-            'Individual', 'Provisional Taxpayer', 'Both'
+            'Individual',
+            'Provisional Taxpayer',
+            'Both'
         }
 
         allowed_employment_statuses = {
-            'Employed', 'Self-employed', 'Unemployed',
-            'Student', 'Retired', 'Other'
+            'Employed',
+            'Self-employed',
+            'Unemployed',
+            'Student',
+            'Retired',
+            'Other'
         }
 
         allowed_income_sources = {
-            'Salary', 'Business', 'Rental',
-            'Investment', 'Pension', 'Other'
+            'Salary',
+            'Business',
+            'Rental',
+            'Investment',
+            'Pension',
+            'Other'
         }
 
         allowed_tax_services = {
-            'Tax Status', 'Document Requests', 'SARS Queries',
-            'Compliance Guidance', 'Tax Return Assistance',
+            'Tax Status',
+            'Document Requests',
+            'SARS Queries',
+            'Compliance Guidance',
+            'Tax Return Assistance',
             'Tax Payment Information'
         }
 
@@ -1764,7 +1898,12 @@ def individualTaxpayer_register():
 
         if terms != 'accepted' or privacy != 'accepted' \
                 or information_consent != 'accepted':
-            flash('You must accept all required consent statements.', 'error')
+
+            flash(
+                'You must accept all required consent statements.',
+                'error'
+            )
+
             return render_template('individualTaxpayer_register.html')
 
         accepted_at = datetime.now()
@@ -1773,12 +1912,16 @@ def individualTaxpayer_register():
         cursor = None
 
         try:
+
             connection = get_db_connection()
             cursor = connection.cursor()
+
             connection.start_transaction()
 
             duplicate_message = check_existing_user(
-                cursor, email, identity_number
+                cursor,
+                email,
+                identity_number
             )
 
             if duplicate_message:
@@ -1792,16 +1935,30 @@ def individualTaxpayer_register():
             cursor.execute(
                 """
                 INSERT INTO users (
-                    first_name, last_name, email, phone_number,
-                    identity_type, identity_number, password_hash,
-                    account_status, terms_accepted_at, privacy_accepted_at
+                    first_name,
+                    last_name,
+                    email,
+                    phone_number,
+                    identity_type,
+                    identity_number,
+                    password_hash,
+                    account_status,
+                    terms_accepted_at,
+                    privacy_accepted_at
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
-                    first_name, surname, email, mobile,
-                    identity_type, identity_number, password_hash,
-                    'active', accepted_at, accepted_at
+                    first_name,
+                    surname,
+                    email,
+                    mobile,
+                    identity_type,
+                    identity_number,
+                    password_hash,
+                    'active',
+                    accepted_at,
+                    accepted_at
                 )
             )
 
@@ -1810,29 +1967,47 @@ def individualTaxpayer_register():
             cursor.execute(
                 """
                 INSERT INTO individual_taxpayer_profiles (
-                    user_id, date_of_birth, residential_address,
-                    city, province, tax_reference, taxpayer_type,
-                    employment_status, additional_information,
-                    terms_accepted_at, privacy_accepted_at,
+                    user_id,
+                    date_of_birth,
+                    residential_address,
+                    city,
+                    province,
+                    tax_reference,
+                    taxpayer_type,
+                    employment_status,
+                    additional_information,
+                    terms_accepted_at,
+                    privacy_accepted_at,
                     information_consent_at
                 )
                 VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s
                 )
                 """,
                 (
-                    user_id, dob, address, city, province,
-                    tax_reference, taxpayer_type, employment_status,
+                    user_id,
+                    dob,
+                    address,
+                    city,
+                    province,
+                    tax_reference,
+                    taxpayer_type,
+                    employment_status,
                     additional_information or None,
-                    accepted_at, accepted_at, accepted_at
+                    accepted_at,
+                    accepted_at,
+                    accepted_at
                 )
             )
 
             for income in income_sources:
+
                 cursor.execute(
                     """
                     INSERT INTO taxpayer_income_sources (
-                        user_id, income_source
+                        user_id,
+                        income_source
                     )
                     VALUES (%s, %s)
                     """,
@@ -1840,9 +2015,12 @@ def individualTaxpayer_register():
                 )
 
             for service in tax_services:
+
                 cursor.execute(
                     """
-                    INSERT INTO taxpayer_services (user_id, service_name)
+                    INSERT INTO taxpayer_services (
+                        user_id, service_name
+                    )
                     VALUES (%s, %s)
                     """,
                     (user_id, service)
@@ -1883,6 +2061,7 @@ def individualTaxpayer_register():
                 connection.rollback()
 
             print('Individual Taxpayer registration error:', e)
+
             flash('An unexpected error occurred. Please try again.', 'error')
 
         finally:
@@ -1896,7 +2075,736 @@ def individualTaxpayer_register():
     return render_template('individualTaxpayer_register.html')
 
 
-# <Service Provider Registration>
+# ============================================================
+# INDIVIDUAL TAXPAYER DASHBOARD
+# ============================================================
+
+
+@app.route('/individual-taxpayer/dashboard')
+def individual_taxpayer_dashboard():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Individual Taxpayer':
+        flash(
+            'You do not have permission to access this dashboard.',
+            'error'
+        )
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        user_id = session['user_id']
+
+        # Retrieve personal and taxpayer profile information
+        cursor.execute(
+            """
+            SELECT
+                u.first_name,
+                u.last_name,
+                u.email,
+                u.phone_number,
+                u.identity_type,
+                u.identity_number,
+
+                p.date_of_birth,
+                p.residential_address,
+                p.city,
+                p.province,
+                p.tax_reference,
+                p.taxpayer_type,
+                p.employment_status,
+                p.additional_information,
+                p.terms_accepted_at,
+                p.privacy_accepted_at,
+                p.information_consent_at
+
+            FROM users u
+
+            INNER JOIN individual_taxpayer_profiles p
+                ON u.user_id = p.user_id
+
+            WHERE u.user_id = %s
+            """,
+            (user_id,)
+        )
+
+        taxpayer = cursor.fetchone()
+
+        if not taxpayer:
+            flash(
+                'Your taxpayer profile could not be found.',
+                'error'
+            )
+            return redirect(url_for('login'))
+
+        # Retrieve selected income sources
+        cursor.execute(
+            """
+            SELECT income_source
+            FROM taxpayer_income_sources
+            WHERE user_id = %s
+            ORDER BY income_source
+            """,
+            (user_id,)
+        )
+
+        taxpayer['income_sources'] = [
+            row['income_source']
+            for row in cursor.fetchall()
+        ]
+
+        # Retrieve selected tax services
+        cursor.execute(
+            """
+            SELECT service_name
+            FROM taxpayer_services
+            WHERE user_id = %s
+            ORDER BY service_name
+            """,
+            (user_id,)
+        )
+
+        taxpayer['tax_services'] = [
+            row['service_name']
+            for row in cursor.fetchall()
+        ]
+
+        return render_template(
+            'individual_taxpayer_dashboard.html',
+            first_name=taxpayer['first_name'] or 'User',
+            last_name=taxpayer['last_name'] or '',
+            email=taxpayer['email'] or '',
+            taxpayer=taxpayer
+        )
+
+    except Error as e:
+
+        print('Individual Taxpayer Dashboard Database Error:', e)
+
+        flash(
+            'Unable to load your taxpayer dashboard. Please try again.',
+            'error'
+        )
+
+        return redirect(url_for('login'))
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# ============================================================
+# INDIVIDUAL TAXPAYER PROFILE
+# ============================================================
+
+@app.route(
+    '/individual-taxpayer/profile',
+    methods=['GET', 'POST']
+)
+def individual_taxpayer_profile():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Individual Taxpayer':
+
+        flash(
+            'You do not have permission to access this profile.',
+            'error'
+        )
+
+        return redirect(url_for('login'))
+
+    user_id = session['user_id']
+
+    connection = None
+    cursor = None
+
+    allowed_income_sources = {
+        'Salary',
+        'Business',
+        'Rental',
+        'Investment',
+        'Pension',
+        'Other'
+    }
+
+    allowed_tax_services = {
+        'Tax Status',
+        'Document Requests',
+        'SARS Queries',
+        'Compliance Guidance',
+        'Tax Return Assistance',
+        'Tax Payment Information'
+    }
+
+    allowed_taxpayer_types = {
+        'Individual',
+        'Provisional Taxpayer',
+        'Both'
+    }
+
+    allowed_employment_statuses = {
+        'Employed',
+        'Self-employed',
+        'Unemployed',
+        'Student',
+        'Retired',
+        'Other'
+    }
+
+    # --------------------------------------------------------
+    # SAVE PROFILE CHANGES
+    # --------------------------------------------------------
+
+    if request.method == 'POST':
+
+        first_name = request.form.get(
+            'first_name', ''
+        ).strip()
+
+        surname = request.form.get(
+            'surname', ''
+        ).strip()
+
+        identity_type = request.form.get(
+            'identity_type', ''
+        ).strip()
+
+        identity_number = request.form.get(
+            'identity_number', ''
+        ).strip()
+
+        mobile = request.form.get(
+            'mobile', ''
+        ).strip()
+
+        email = request.form.get(
+            'email', ''
+        ).strip().lower()
+
+        date_of_birth = request.form.get(
+            'date_of_birth', ''
+        ).strip()
+
+        address = request.form.get(
+            'address', ''
+        ).strip()
+
+        city = request.form.get(
+            'city', ''
+        ).strip()
+
+        province = request.form.get(
+            'province', ''
+        ).strip()
+
+        tax_reference = request.form.get(
+            'tax_reference', ''
+        ).strip() or None
+
+        taxpayer_type = request.form.get(
+            'taxpayer_type', ''
+        ).strip()
+
+        employment_status = request.form.get(
+            'employment_status', ''
+        ).strip()
+
+        additional_information = request.form.get(
+            'additional_information', ''
+        ).strip() or None
+
+        income_sources = request.form.getlist('income_sources')
+        tax_services = request.form.getlist('tax_services')
+
+        required_fields = [
+            first_name,
+            surname,
+            identity_type,
+            identity_number,
+            mobile,
+            email,
+            date_of_birth,
+            address,
+            city,
+            province,
+            taxpayer_type,
+            employment_status
+        ]
+
+        if not all(required_fields):
+
+            flash(
+                'Please complete all required profile fields.',
+                'error'
+            )
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        if identity_type == 'SA_ID':
+
+            if not re.fullmatch(r'\d{13}', identity_number):
+
+                flash(
+                    'Enter a valid 13-digit South African ID number.',
+                    'error'
+                )
+
+                return redirect(url_for('individual_taxpayer_profile'))
+
+        elif identity_type == 'PASSPORT':
+
+            if not re.fullmatch(
+                r'[A-Za-z0-9-]{3,30}',
+                identity_number
+            ):
+
+                flash(
+                    'Enter a valid passport number.',
+                    'error'
+                )
+
+                return redirect(url_for('individual_taxpayer_profile'))
+
+        else:
+
+            flash('Select a valid identity type.', 'error')
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        if not re.fullmatch(r'\d{10}', mobile):
+
+            flash(
+                'Enter a valid 10-digit mobile number.',
+                'error'
+            )
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+
+            flash(
+                'Enter a valid email address.',
+                'error'
+            )
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        try:
+
+            dob = datetime.strptime(
+                date_of_birth,
+                '%Y-%m-%d'
+            ).date()
+
+            if dob >= date.today():
+                raise ValueError
+
+        except ValueError:
+
+            flash(
+                'Enter a valid date of birth.',
+                'error'
+            )
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        if taxpayer_type not in allowed_taxpayer_types:
+
+            flash('Select a valid taxpayer type.', 'error')
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        if employment_status not in allowed_employment_statuses:
+
+            flash('Select a valid employment status.', 'error')
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        if not set(income_sources).issubset(allowed_income_sources):
+
+            flash('Invalid income source selection.', 'error')
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        if not set(tax_services).issubset(allowed_tax_services):
+
+            flash('Invalid tax service selection.', 'error')
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        try:
+
+            connection = get_db_connection()
+            cursor = connection.cursor(dictionary=True)
+
+            connection.start_transaction()
+
+            # Check that another user is not already using this email
+            # or identification number.
+            cursor.execute(
+                """
+                SELECT user_id
+                FROM users
+                WHERE (email = %s OR identity_number = %s)
+                AND user_id != %s
+                LIMIT 1
+                """,
+                (email, identity_number, user_id)
+            )
+
+            duplicate_user = cursor.fetchone()
+
+            if duplicate_user:
+
+                connection.rollback()
+
+                flash(
+                    'That email address or identification number '
+                    'is already registered to another account.',
+                    'error'
+                )
+
+                return redirect(url_for('individual_taxpayer_profile'))
+
+            # Update the main user record
+            cursor.execute(
+                """
+                UPDATE users
+                SET
+                    first_name = %s,
+                    last_name = %s,
+                    email = %s,
+                    phone_number = %s,
+                    identity_type = %s,
+                    identity_number = %s
+                WHERE user_id = %s
+                """,
+                (
+                    first_name,
+                    surname,
+                    email,
+                    mobile,
+                    identity_type,
+                    identity_number,
+                    user_id
+                )
+            )
+
+            # Update the taxpayer profile
+            cursor.execute(
+                """
+                UPDATE individual_taxpayer_profiles
+                SET
+                    date_of_birth = %s,
+                    residential_address = %s,
+                    city = %s,
+                    province = %s,
+                    tax_reference = %s,
+                    taxpayer_type = %s,
+                    employment_status = %s,
+                    additional_information = %s
+                WHERE user_id = %s
+                """,
+                (
+                    dob,
+                    address,
+                    city,
+                    province,
+                    tax_reference,
+                    taxpayer_type,
+                    employment_status,
+                    additional_information,
+                    user_id
+                )
+            )
+
+            # Replace the saved income source selections
+            cursor.execute(
+                """
+                DELETE FROM taxpayer_income_sources
+                WHERE user_id = %s
+                """,
+                (user_id,)
+            )
+
+            for income in income_sources:
+
+                cursor.execute(
+                    """
+                    INSERT INTO taxpayer_income_sources (
+                        user_id,
+                        income_source
+                    )
+                    VALUES (%s, %s)
+                    """,
+                    (user_id, income)
+                )
+
+            # Replace the saved tax service selections
+            cursor.execute(
+                """
+                DELETE FROM taxpayer_services
+                WHERE user_id = %s
+                """,
+                (user_id,)
+            )
+
+            for service in tax_services:
+
+                cursor.execute(
+                    """
+                    INSERT INTO taxpayer_services (
+                        user_id,
+                        service_name
+                    )
+                    VALUES (%s, %s)
+                    """,
+                    (user_id, service)
+                )
+
+            connection.commit()
+
+            # Keep the session details up to date
+            session['first_name'] = first_name
+            session['last_name'] = surname
+            session['email'] = email
+
+            flash(
+                'Your taxpayer profile has been updated successfully.',
+                'success'
+            )
+
+            return redirect(url_for('individual_taxpayer_profile'))
+
+        except Error as e:
+
+            if connection:
+                connection.rollback()
+
+            print('Individual Taxpayer Profile Database Error:', e)
+
+            flash(
+                'Your profile could not be updated. Please try again.',
+                'error'
+            )
+
+        except Exception as e:
+
+            if connection:
+                connection.rollback()
+
+            print('Individual Taxpayer Profile Error:', e)
+
+            flash(
+                'An unexpected error occurred while updating your profile.',
+                'error'
+            )
+
+        finally:
+
+            if cursor:
+                cursor.close()
+
+            if connection and connection.is_connected():
+                connection.close()
+
+    # --------------------------------------------------------
+    # LOAD PROFILE INFORMATION
+    # --------------------------------------------------------
+
+    connection = None
+    cursor = None
+
+    try:
+
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT
+                u.first_name,
+                u.last_name,
+                u.email,
+                u.phone_number,
+                u.identity_type,
+                u.identity_number,
+
+                p.date_of_birth,
+                p.residential_address,
+                p.city,
+                p.province,
+                p.tax_reference,
+                p.taxpayer_type,
+                p.employment_status,
+                p.additional_information,
+                p.terms_accepted_at,
+                p.privacy_accepted_at,
+                p.information_consent_at
+
+            FROM users u
+
+            INNER JOIN individual_taxpayer_profiles p
+                ON u.user_id = p.user_id
+
+            WHERE u.user_id = %s
+            """,
+            (user_id,)
+        )
+
+        profile = cursor.fetchone()
+
+        if not profile:
+
+            flash(
+                'Your taxpayer profile could not be found.',
+                'error'
+            )
+
+            return redirect(url_for('individual_taxpayer_dashboard'))
+
+        cursor.execute(
+            """
+            SELECT income_source
+            FROM taxpayer_income_sources
+            WHERE user_id = %s
+            """,
+            (user_id,)
+        )
+
+        income_sources = [
+            row['income_source']
+            for row in cursor.fetchall()
+        ]
+
+        cursor.execute(
+            """
+            SELECT service_name
+            FROM taxpayer_services
+            WHERE user_id = %s
+            """,
+            (user_id,)
+        )
+
+        tax_services = [
+            row['service_name']
+            for row in cursor.fetchall()
+        ]
+
+        return render_template(
+            'individual_taxpayer_profile.html',
+            profile=profile,
+            income_sources=income_sources,
+            tax_services=tax_services
+        )
+
+    except Error as e:
+
+        print('Individual Taxpayer Profile Loading Error:', e)
+
+        flash(
+            'Unable to load your taxpayer profile.',
+            'error'
+        )
+
+        return redirect(url_for('individual_taxpayer_dashboard'))
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+# ============================================================
+# INDIVIDUAL TAXPAYER TAX INFORMATION
+# ============================================================
+
+@app.route('/individual-taxpayer/tax-information')
+def tax_information():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Individual Taxpayer':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute("""
+            SELECT
+                u.first_name,
+                u.last_name,
+                u.email,
+                p.tax_reference,
+                p.taxpayer_type,
+                p.employment_status,
+                p.additional_information,
+                p.created_at
+            FROM users u
+            INNER JOIN individual_taxpayer_profiles p
+                ON u.user_id = p.user_id
+            WHERE u.user_id = %s
+            LIMIT 1
+        """, (session['user_id'],))
+
+        taxpayer = cursor.fetchone()
+
+        if not taxpayer:
+            flash('Your taxpayer information could not be found.', 'error')
+            return redirect(
+                url_for('individual_taxpayer_dashboard')
+            )
+
+        return render_template(
+            'tax_information.html',
+            first_name=taxpayer['first_name'] or 'User',
+            last_name=taxpayer['last_name'] or '',
+            email=taxpayer['email'] or '',
+            taxpayer=taxpayer
+        )
+
+    except Error as e:
+        print('Tax Information Database Error:', e)
+
+        flash(
+            'Unable to load your tax information. Please try again.',
+            'error'
+        )
+
+        return redirect(
+            url_for('individual_taxpayer_dashboard')
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+# ============================================================
+# SERVICE PROVIDER REGISTRATION
+# ============================================================
 
 @app.route('/serviceProvider_register', methods=['GET', 'POST'])
 def serviceProvider_register():
@@ -1907,6 +2815,7 @@ def serviceProvider_register():
         cursor = None
 
         try:
+
             first_name = request.form.get('first_name', '').strip()
             surname = request.form.get('surname', '').strip()
 
@@ -1930,7 +2839,6 @@ def serviceProvider_register():
 
             provider_type = request.form.get('provider_type', '').strip()
             business_name = request.form.get('business_name', '').strip()
-
             trading_name = request.form.get(
                 'trading_name', ''
             ).strip() or None
@@ -1954,13 +2862,17 @@ def serviceProvider_register():
             city = request.form.get('city', '').strip()
             province = request.form.get('province', '').strip()
 
-            website = request.form.get('website', '').strip() or None
+            website = request.form.get(
+                'website', ''
+            ).strip() or None
 
             category = request.form.get('category', '').strip()
             services = request.form.get('services', '').strip()
             description = request.form.get('description', '').strip()
             experience = request.form.get('experience', '').strip()
-            delivery_method = request.form.get('delivery_method', '').strip()
+            delivery_method = request.form.get(
+                'delivery_method', ''
+            ).strip()
 
             service_areas = request.form.get('service_areas', '').strip()
 
@@ -1973,14 +2885,30 @@ def serviceProvider_register():
 
             terms = request.form.get('terms')
             privacy = request.form.get('privacy')
-            verification_consent = request.form.get('verification_consent')
+
+            verification_consent = request.form.get(
+                'verification_consent'
+            )
 
             required_fields = [
-                first_name, surname, identity_type_form,
-                identity_number, mobile, email, provider_type,
-                business_name, physical_address, city, province,
-                category, services, description, experience,
-                delivery_method, service_areas, password,
+                first_name,
+                surname,
+                identity_type_form,
+                identity_number,
+                mobile,
+                email,
+                provider_type,
+                business_name,
+                physical_address,
+                city,
+                province,
+                category,
+                services,
+                description,
+                experience,
+                delivery_method,
+                service_areas,
+                password,
                 confirm_password
             ]
 
@@ -1997,6 +2925,7 @@ def serviceProvider_register():
                     return render_template('serviceProvider_register.html')
 
             elif identity_type == 'PASSPORT':
+
                 if not re.fullmatch(r'[A-Za-z0-9]{3,30}', identity_number):
                     flash('Enter a valid passport number.', 'error')
                     return render_template('serviceProvider_register.html')
@@ -2015,15 +2944,26 @@ def serviceProvider_register():
                 flash('Enter a valid email address.', 'error')
                 return render_template('serviceProvider_register.html')
 
-            if business_email and not re.fullmatch(email_pattern, business_email):
+            if business_email and not re.fullmatch(
+                email_pattern, business_email
+            ):
                 flash('Enter a valid business email address.', 'error')
                 return render_template('serviceProvider_register.html')
 
-            if business_phone and not re.fullmatch(r'\d{10}', business_phone):
-                flash('Enter a valid 10-digit business contact number.', 'error')
+            if business_phone and not re.fullmatch(
+                r'\d{10}', business_phone
+            ):
+                flash(
+                    'Enter a valid 10-digit business contact number.',
+                    'error'
+                )
                 return render_template('serviceProvider_register.html')
 
-            if website and not re.match(r'^https?://', website, re.IGNORECASE):
+            if website and not re.match(
+                r'^https?://',
+                website,
+                re.IGNORECASE
+            ):
                 flash(
                     'Website or social media links must start with http:// or https://.',
                     'error'
@@ -2041,10 +2981,19 @@ def serviceProvider_register():
                 return render_template('serviceProvider_register.html')
 
             allowed_categories = {
-                'construction', 'electrical', 'plumbing',
-                'cleaning', 'repairs', 'transport', 'beauty',
-                'catering', 'technology', 'education',
-                'professional', 'agriculture', 'other'
+                'construction',
+                'electrical',
+                'plumbing',
+                'cleaning',
+                'repairs',
+                'transport',
+                'beauty',
+                'catering',
+                'technology',
+                'education',
+                'professional',
+                'agriculture',
+                'other'
             }
 
             if category not in allowed_categories:
@@ -2052,7 +3001,8 @@ def serviceProvider_register():
                 return render_template('serviceProvider_register.html')
 
             allowed_experience = {
-                'less_than_1', '1_2', '3_5', '6_10', 'more_than_10'
+                'less_than_1', '1_2', '3_5',
+                '6_10', 'more_than_10'
             }
 
             if experience not in allowed_experience:
@@ -2060,7 +3010,10 @@ def serviceProvider_register():
                 return render_template('serviceProvider_register.html')
 
             if delivery_method not in {'onsite', 'remote', 'both'}:
-                flash('Select a valid service delivery method.', 'error')
+                flash(
+                    'Select a valid service delivery method.',
+                    'error'
+                )
                 return render_template('serviceProvider_register.html')
 
             if not valid_password(password):
@@ -2077,10 +3030,12 @@ def serviceProvider_register():
 
             if terms != 'yes' or privacy != 'yes' \
                     or verification_consent != 'yes':
+
                 flash(
                     'You must accept all required terms and consents.',
                     'error'
                 )
+
                 return render_template('serviceProvider_register.html')
 
             accepted_at = datetime.now()
@@ -2088,10 +3043,13 @@ def serviceProvider_register():
 
             connection = get_db_connection()
             cursor = connection.cursor()
+
             connection.start_transaction()
 
             duplicate_message = check_existing_user(
-                cursor, email, identity_number
+                cursor,
+                email,
+                identity_number
             )
 
             if duplicate_message:
@@ -2199,7 +3157,9 @@ def serviceProvider_register():
     return render_template('serviceProvider_register.html')
 
 
-# <Notification Management>
+# ============================================================
+# NOTIFICATION MANAGEMENT
+# ============================================================
 
 def get_notifications(user_id):
 
@@ -2207,8 +3167,7 @@ def get_notifications(user_id):
     cursor = connection.cursor(dictionary=True)
 
     try:
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT notification_id, title, message, is_read, created_at
             FROM notifications
             WHERE user_id = %s
@@ -2225,9 +3184,7 @@ def get_notifications(user_id):
             SELECT COUNT(*) AS unread_count
             FROM notifications
             WHERE user_id = %s AND is_read = FALSE
-            """,
-            (user_id,)
-        )
+        """, (user_id,))
 
         unread_count = cursor.fetchone()['unread_count']
 
@@ -2238,7 +3195,9 @@ def get_notifications(user_id):
         connection.close()
 
 
-# <Display Notifications>
+# ============================================================
+# DISPLAY NOTIFICATIONS
+# ============================================================
 
 @app.route('/notifications')
 def notifications():
@@ -2246,7 +3205,9 @@ def notifications():
     if 'user_id' not in session:
         return redirect(url_for('login'))
 
-    user_notifications, unread_count = get_notifications(session['user_id'])
+    user_notifications, unread_count = get_notifications(
+        session['user_id']
+    )
 
     return render_template(
         'notifications.html',
@@ -2255,9 +3216,14 @@ def notifications():
     )
 
 
-# <Mark Notification as Read>
+# ============================================================
+# MARK NOTIFICATION AS READ
+# ============================================================
 
-@app.route('/notifications/read/<int:notification_id>', methods=['POST'])
+@app.route(
+    '/notifications/read/<int:notification_id>',
+    methods=['POST']
+)
 def mark_notification_read(notification_id):
 
     if 'user_id' not in session:
@@ -2267,8 +3233,7 @@ def mark_notification_read(notification_id):
     cursor = connection.cursor()
 
     try:
-        cursor.execute(
-            """
+        cursor.execute("""
             UPDATE notifications
             SET is_read = TRUE
             WHERE notification_id = %s
@@ -2286,28 +3251,36 @@ def mark_notification_read(notification_id):
     return redirect(url_for('notifications'))
 
 
-# <Terms and Conditions>
+# ============================================================
+# TERMS AND CONDITIONS
+# ============================================================
 
 @app.route('/terms')
 def terms():
     return render_template('terms.html')
 
 
-# <Privacy Policy>
+# ============================================================
+# PRIVACY POLICY
+# ============================================================
 
 @app.route('/privacy')
 def privacy():
     return render_template('privacy.html')
 
 
-# <Forgot Password>
+# ============================================================
+# FORGOT PASSWORD
+# ============================================================
 
 @app.route('/forgot_password')
 def forgot_password():
     return render_template('forgot_password.html')
 
 
-# <Accountant / Bookkeeper Dashboard>
+# ============================================================
+# ACCOUNTANT / BOOKKEEPER DASHBOARD
+# ============================================================
 
 @app.route('/accountant/dashboard')
 def accountant_dashboard():
@@ -2316,28 +3289,20 @@ def accountant_dashboard():
         return redirect(url_for('login'))
 
     if session.get('role') != 'Accountant / Bookkeeper':
-        flash('You do not have permission to access this dashboard.', 'error')
+
+        flash(
+            'You do not have permission to access this dashboard.',
+            'error'
+        )
+
         return redirect(url_for('login'))
 
     return render_template('accountant_dashboard.html')
 
 
-# <Individual Taxpayer Dashboard>
-
-@app.route('/individual-taxpayer/dashboard')
-def individual_taxpayer_dashboard():
-
-    if 'user_id' not in session:
-        return redirect(url_for('login'))
-
-    if session.get('role') != 'Individual Taxpayer':
-        flash('You do not have permission to access this dashboard.', 'error')
-        return redirect(url_for('login'))
-
-    return render_template('individual_taxpayer_dashboard.html')
-
-
-# <Service Provider Dashboard>
+# ============================================================
+# SERVICE PROVIDER DASHBOARD
+# ============================================================
 
 @app.route('/service-provider/dashboard')
 def service_provider_dashboard():
@@ -2346,13 +3311,20 @@ def service_provider_dashboard():
         return redirect(url_for('login'))
 
     if session.get('role') != 'Service Provider':
-        flash('You do not have permission to access this dashboard.', 'error')
+
+        flash(
+            'You do not have permission to access this dashboard.',
+            'error'
+        )
+
         return redirect(url_for('login'))
 
     return render_template('service_provider_dashboard.html')
 
 
-# <Business Account Management>
+# ============================================================
+# BUSINESS ACCOUNT MANAGEMENT
+# ============================================================
 
 def get_business_accounts(user_id):
 
@@ -2360,8 +3332,7 @@ def get_business_accounts(user_id):
     cursor = connection.cursor(dictionary=True)
 
     try:
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT
                 companies.company_id,
                 companies.registered_name,
@@ -2387,9 +3358,16 @@ def get_business_accounts(user_id):
         connection.close()
 
 
-# <Business Owner Dashboard Financial Data>
+# ============================================================
+# BUSINESS OWNER DASHBOARD FINANCIAL DATA
+# ============================================================
 
-def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
+
+def get_business_dashboard_data(
+    cursor,
+    company_id,
+    financial_year_end_month
+):
 
     today = date.today()
 
@@ -2401,28 +3379,30 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
     }
 
     financial_year_end = month_numbers.get(
-        financial_year_end_month, 12
+        financial_year_end_month,
+        12
     )
 
     if today.month <= financial_year_end:
 
-        if financial_year_end < 12:
-            financial_year_start = date(
-                today.year - 1,
-                financial_year_end + 1,
-                1
-            )
-        else:
-            financial_year_start = date(today.year, 1, 1)
+        financial_year_start = date(
+            today.year - 1,
+            financial_year_end + 1 if financial_year_end < 12 else 1,
+            1
+        ) if financial_year_end < 12 else date(today.year, 1, 1)
 
     else:
+
         financial_year_start = date(
             today.year,
             financial_year_end + 1,
             1
         )
 
-    # <Cash and Bank Balances>
+
+    # --------------------------------------------------------
+    # CASH AND BANK BALANCES
+    # --------------------------------------------------------
 
     cursor.execute(
         """
@@ -2468,7 +3448,9 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
         elif account['account_code'] == '1010':
             bank_balance = balance
 
-    # <Current Financial Year Income and Expenses>
+    # --------------------------------------------------------
+    # CURRENT FINANCIAL YEAR INCOME AND EXPENSES
+    # --------------------------------------------------------
 
     cursor.execute(
         """
@@ -2503,12 +3485,12 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
         AND je.entry_status = 'posted'
         AND je.entry_date BETWEEN %s AND %s
         AND a.account_status = 'active'
-        """,
-        (
-            company_id, company_id,
-            financial_year_start, today
-        )
-    )
+    """, (
+        company_id,
+        company_id,
+        financial_year_start,
+        today
+    ))
 
     financial_totals = cursor.fetchone()
 
@@ -2516,12 +3498,15 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
     total_expenses = float(financial_totals['total_expenses'] or 0)
     net_profit = total_income - total_expenses
 
-    # <Last Six Months Financial Chart>
+    # --------------------------------------------------------
+    # LAST SIX MONTHS FINANCIAL CHART
+    # --------------------------------------------------------
 
     chart_start_month = today.month - 5
     chart_start_year = today.year
 
     while chart_start_month <= 0:
+
         chart_start_month += 12
         chart_start_year -= 1
 
@@ -2566,14 +3551,20 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
         AND je.entry_status = 'posted'
         AND je.entry_date BETWEEN %s AND %s
         AND a.account_status = 'active'
-        GROUP BY YEAR(je.entry_date), MONTH(je.entry_date)
-        ORDER BY transaction_year, transaction_month
-        """,
-        (
-            company_id, company_id,
-            chart_start_date, today
-        )
-    )
+
+        GROUP BY
+            YEAR(je.entry_date),
+            MONTH(je.entry_date)
+
+        ORDER BY
+            transaction_year,
+            transaction_month
+    """, (
+        company_id,
+        company_id,
+        chart_start_date,
+        today
+    ))
 
     monthly_rows = cursor.fetchall()
     monthly_lookup = {}
@@ -2598,23 +3589,31 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
         year_number = chart_start_year
 
         while month_number > 12:
+
             month_number -= 12
             year_number += 1
 
-        key = (year_number, month_number)
+        key = (
+            year_number,
+            month_number
+        )
 
         month_data = monthly_lookup.get(
             key,
             {'income': 0, 'expenses': 0}
         )
 
-        monthly_financial_data.append({
-            'month': calendar.month_abbr[month_number],
-            'income': month_data['income'],
-            'expenses': month_data['expenses']
-        })
+        monthly_financial_data.append(
+            {
+                'month': calendar.month_abbr[month_number],
+                'income': month_data['income'],
+                'expenses': month_data['expenses']
+            }
+        )
 
-    # <Recent Posted Transactions>
+    # --------------------------------------------------------
+    # RECENT POSTED TRANSACTIONS
+    # --------------------------------------------------------
 
     cursor.execute(
         """
@@ -2645,7 +3644,9 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
 
     recent_transactions = cursor.fetchall()
 
-    # <Outstanding Tasks>
+    # --------------------------------------------------------
+    # OUTSTANDING TASKS
+    # --------------------------------------------------------
 
     cursor.execute(
         """
@@ -2681,7 +3682,9 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
     }
 
 
-# <Business Owner Dashboard>
+# ============================================================
+# BUSINESS OWNER DASHBOARD
+# ============================================================
 
 @app.route('/business-owner/dashboard')
 def business_owner_dashboard():
@@ -2690,18 +3693,24 @@ def business_owner_dashboard():
         return redirect(url_for('login'))
 
     if session.get('role') != 'Business Owner':
-        flash('You do not have permission to access this dashboard.', 'error')
+
+        flash(
+            'You do not have permission to access this dashboard.',
+            'error'
+        )
+
         return redirect(url_for('login'))
 
     connection = None
     cursor = None
 
     try:
+
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
 
-        cursor.execute(
-            """
+        # Retrieve businesses linked to this owner
+        cursor.execute("""
             SELECT
                 companies.company_id,
                 companies.registered_name,
@@ -2723,6 +3732,7 @@ def business_owner_dashboard():
         business_accounts = cursor.fetchall()
 
         if not business_accounts:
+
             session.pop('active_company_id', None)
 
             flash(
@@ -2744,13 +3754,17 @@ def business_owner_dashboard():
         current_company = None
 
         if active_company_id:
+
             for company in business_accounts:
+
                 if company['company_id'] == active_company_id:
                     current_company = company
                     break
 
         if current_company is None:
+
             current_company = business_accounts[0]
+
             session['active_company_id'] = current_company['company_id']
 
         company_name = (
@@ -2765,13 +3779,26 @@ def business_owner_dashboard():
             current_company['financial_year_end_month']
         )
 
+    except Error as e:
+
+        print('Business Owner dashboard database error:', e)
+
+        flash(
+            'Unable to load your business dashboard. Please try again.',
+            'error'
+        )
+
+        return redirect(url_for('login'))
+
     finally:
+
         if cursor:
             cursor.close()
 
         if connection and connection.is_connected():
             connection.close()
 
+    # Retrieve notifications
     user_notifications, unread_count = get_notifications(session['user_id'])
 
     return render_template(
@@ -2785,7 +3812,9 @@ def business_owner_dashboard():
     )
 
 
-# <Switch Business Account>
+# ============================================================
+# SWITCH BUSINESS ACCOUNT
+# ============================================================
 
 @app.route('/switch-business-account', methods=['POST'])
 def switch_business_account():
@@ -2794,21 +3823,30 @@ def switch_business_account():
         return redirect(url_for('login'))
 
     if session.get('role') != 'Business Owner':
-        flash('You do not have permission to perform this action.', 'error')
+
+        flash(
+            'You do not have permission to perform this action.',
+            'error'
+        )
+
         return redirect(url_for('login'))
 
     company_id = request.form.get('company_id', type=int)
 
     if not company_id:
-        flash('Please select a valid business account.', 'error')
+
+        flash(
+            'Please select a valid business account.',
+            'error'
+        )
+
         return redirect(url_for('business_owner_dashboard'))
 
     connection = get_db_connection()
     cursor = connection.cursor(dictionary=True)
 
     try:
-        cursor.execute(
-            """
+        cursor.execute("""
             SELECT companies.company_id
             FROM companies
             INNER JOIN company_users
@@ -2817,17 +3855,17 @@ def switch_business_account():
             AND company_users.user_id = %s
             AND company_users.membership_status = 'active'
             LIMIT 1
-            """,
-            (company_id, session['user_id'])
-        )
+        """, (company_id, session['user_id']))
 
         company = cursor.fetchone()
 
         if not company:
+
             flash(
                 'You do not have access to that business account.',
                 'error'
             )
+
             return redirect(url_for('business_owner_dashboard'))
 
         session['active_company_id'] = company['company_id']
@@ -2844,7 +3882,9 @@ def switch_business_account():
     return redirect(url_for('business_owner_dashboard'))
 
 
-# <Add Business Account Page>
+# ============================================================
+# ADD BUSINESS ACCOUNT PAGE
+# ============================================================
 
 @app.route('/add-business-account')
 def add_business_account():
@@ -2853,7 +3893,12 @@ def add_business_account():
         return redirect(url_for('login'))
 
     if session.get('role') != 'Business Owner':
-        flash('You do not have permission to access this page.', 'error')
+
+        flash(
+            'You do not have permission to access this page.',
+            'error'
+        )
+
         return redirect(url_for('login'))
 
     return render_template(
@@ -2862,7 +3907,9 @@ def add_business_account():
     )
 
 
-# <Save Additional Business>
+# ============================================================
+# SAVE ADDITIONAL BUSINESS
+# ============================================================
 
 @app.route('/save-additional-business', methods=['POST'])
 def save_additional_business():
@@ -2871,15 +3918,26 @@ def save_additional_business():
         return redirect(url_for('login'))
 
     if session.get('role') != 'Business Owner':
-        flash('You do not have permission to perform this action.', 'error')
+
+        flash(
+            'You do not have permission to perform this action.',
+            'error'
+        )
+
         return redirect(url_for('login'))
 
     connection = None
     cursor = None
 
     try:
-        trading_name = request.form.get('trading_name', '').strip()
-        registered_name = request.form.get('registered_name', '').strip()
+
+        trading_name = request.form.get(
+            'trading_name', ''
+        ).strip()
+
+        registered_name = request.form.get(
+            'registered_name', ''
+        ).strip()
 
         registration_number = request.form.get(
             'registration_number', ''
@@ -2887,10 +3945,6 @@ def save_additional_business():
 
         business_type = request.form.get('business_type', '').strip()
         industry = request.form.get('industry', '').strip()
-
-        nature_of_business = request.form.get(
-            'nature_of_business', ''
-        ).strip() or None
 
         business_email = request.form.get(
             'business_email', ''
@@ -2911,7 +3965,9 @@ def save_additional_business():
             'postal_address', ''
         ).strip() or None
 
-        website = request.form.get('website', '').strip() or None
+        website = request.form.get(
+            'website', ''
+        ).strip() or None
 
         income_tax = request.form.get(
             'income_tax', ''
@@ -2937,8 +3993,13 @@ def save_additional_business():
             'sdl_number', ''
         ).strip() or None
 
-        employees = request.form.get('employees', '').strip()
-        start_date = request.form.get('start_date', '').strip()
+        employees = request.form.get(
+            'employees', ''
+        ).strip()
+
+        start_date = request.form.get(
+            'start_date', ''
+        ).strip()
 
         financial_year = request.form.get(
             'financial_year', ''
@@ -2968,17 +4029,32 @@ def save_additional_business():
         ]
 
         if not all(required_fields):
-            flash('Please complete all required business fields.', 'error')
+
+            flash(
+                'Please complete all required business fields.',
+                'error'
+            )
+
             return redirect(url_for('add_business_account'))
 
         email_pattern = r'[^@\s]+@[^@\s]+\.[^@\s]+'
 
         if not re.fullmatch(email_pattern, business_email):
-            flash('Enter a valid business email address.', 'error')
+
+            flash(
+                'Enter a valid business email address.',
+                'error'
+            )
+
             return redirect(url_for('add_business_account'))
 
         if not re.fullmatch(r'\d{10}', business_phone):
-            flash('Enter a valid 10-digit business phone number.', 'error')
+
+            flash(
+                'Enter a valid 10-digit business phone number.',
+                'error'
+            )
+
             return redirect(url_for('add_business_account'))
 
         allowed_business_types = {
@@ -2988,7 +4064,12 @@ def save_additional_business():
         }
 
         if business_type not in allowed_business_types:
-            flash('Select a valid business type.', 'error')
+
+            flash(
+                'Select a valid business type.',
+                'error'
+            )
+
             return redirect(url_for('add_business_account'))
 
         allowed_industries = {
@@ -2998,43 +4079,85 @@ def save_additional_business():
         }
 
         if industry not in allowed_industries:
-            flash('Select a valid industry.', 'error')
+
+            flash(
+                'Select a valid industry.',
+                'error'
+            )
+
+            return redirect(url_for('add_business_account'))
+
+        if vat_registered not in {'Yes', 'No'}:
+            flash('Select a valid VAT registration option.', 'error')
             return redirect(url_for('add_business_account'))
 
         if vat_registered == 'Yes' and not vat_number:
+
             flash(
                 'Enter the VAT number if the business is VAT registered.',
                 'error'
             )
+
             return redirect(url_for('add_business_account'))
 
         try:
+
             employees = int(employees)
 
             if employees < 0:
                 raise ValueError
 
         except ValueError:
-            flash('Enter a valid number of employees.', 'error')
+
+            flash(
+                'Enter a valid number of employees.',
+                'error'
+            )
+
             return redirect(url_for('add_business_account'))
 
         try:
+
             business_start_date = datetime.strptime(
-                start_date, '%Y-%m-%d'
+                start_date,
+                '%Y-%m-%d'
             ).date()
 
         except ValueError:
-            flash('Enter a valid business start date.', 'error')
+
+            flash(
+                'Enter a valid business start date.',
+                'error'
+            )
+
             return redirect(url_for('add_business_account'))
 
         allowed_months = {
-            'January', 'February', 'March', 'April',
-            'May', 'June', 'July', 'August',
-            'September', 'October', 'November', 'December'
+            'January',
+            'February',
+            'March',
+            'April',
+            'May',
+            'June',
+            'July',
+            'August',
+            'September',
+            'October',
+            'November',
+            'December'
         }
 
         if financial_year not in allowed_months:
-            flash('Select a valid financial year-end month.', 'error')
+
+            flash(
+                'Select a valid financial year-end month.',
+                'error'
+            )
+
+            return redirect(url_for('add_business_account'))
+
+        if payroll_required not in {'Yes', 'No'}:
+            flash('Select a valid payroll option.', 'error')
             return redirect(url_for('add_business_account'))
 
         connection = get_db_connection()
@@ -3042,6 +4165,7 @@ def save_additional_business():
         connection.start_transaction()
 
         if registration_number:
+
             cursor.execute(
                 """
                 SELECT company_id
@@ -3052,6 +4176,7 @@ def save_additional_business():
             )
 
             if cursor.fetchone():
+
                 connection.rollback()
 
                 flash(
@@ -3104,7 +4229,10 @@ def save_additional_business():
             cursor, new_company_id, configuration
         )
 
-        create_default_chart_of_accounts(cursor, new_company_id)
+        create_default_chart_of_accounts(
+            cursor,
+            new_company_id
+        )
 
         cursor.execute(
             """
@@ -9027,16 +10155,22 @@ def create_sales_invoice():
         connection.close()
 
 
-# <Run Flask Application>
+# ============================================================
+# RUN FLASK APPLICATION
+# ============================================================
 
 if __name__ == '__main__':
 
     try:
+
         connection = get_db_connection()
+
         print("MySQL database connected successfully")
+
         connection.close()
 
     except Error as e:
+
         print("Database connection failed:", e)
 
     app.run(debug=True)
