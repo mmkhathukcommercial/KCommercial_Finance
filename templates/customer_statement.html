@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Customer Statement - {{ company_name }}</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/customerStatement.css') }}">
+</head>
+
+<body>
+
+<div class="page-container">
+
+    <div class="page-header">
+
+        <div>
+            <p class="eyebrow">CUSTOMERS & DEBTORS</p>
+
+            <h1>Customer Statement</h1>
+
+            <p class="subtitle">
+                View and print the customer's account statement.
+            </p>
+
+            <span class="company-name">{{ company_name }}</span>
+        </div>
+
+        <div class="header-buttons">
+
+            <div class="back-buttons">
+
+                <a href="{{ url_for('view_customer', customer_id=customer.customer_id) }}"
+                   class="btn btn-outline">
+                    Back to Customer Details
+                </a>
+
+                <a href="{{ url_for('customers') }}"
+                   class="btn btn-outline">
+                    Back to Customers & Debtors
+                </a>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <div class="date-filter-card">
+
+        <form method="GET"
+              action="{{ url_for('customer_statement', customer_id=customer.customer_id) }}">
+
+            <div class="date-filter-fields">
+
+                <div class="date-field">
+                    <label for="start_date">Start Date</label>
+
+                    <input type="date"
+                           id="start_date"
+                           name="start_date"
+                           value="{{ start_date.strftime('%Y-%m-%d') }}"
+                           max="{{ end_date.strftime('%Y-%m-%d') }}"
+                           required>
+                </div>
+
+                <div class="date-field">
+                    <label for="end_date">End Date</label>
+
+                    <input type="date"
+                           id="end_date"
+                           name="end_date"
+                           value="{{ end_date.strftime('%Y-%m-%d') }}"
+                           min="{{ start_date.strftime('%Y-%m-%d') }}"
+                           required>
+                </div>
+
+            </div>
+
+            <div class="filter-buttons">
+
+                <button type="submit" class="btn btn-filter">
+                    Generate Statement
+                </button>
+
+                <button type="button"
+                        class="btn btn-print"
+                        onclick="window.print()">
+                    Print Statement
+                </button>
+
+            </div>
+
+        </form>
+
+    </div>
+
+
+    <div class="statement-card">
+
+        <div class="statement-heading">
+
+            <div>
+                <h2>{{ company_name }}</h2>
+
+                <p>Customer Account Statement</p>
+            </div>
+
+            <div class="statement-label">
+
+                <span>STATEMENT PERIOD</span>
+
+                <strong>
+                    {{ start_date.strftime('%d/%m/%Y') }}
+                </strong>
+
+                <span>TO</span>
+
+                <strong>
+                    {{ end_date.strftime('%d/%m/%Y') }}
+                </strong>
+
+            </div>
+
+        </div>
+
+
+        <div class="customer-information">
+
+            <div class="information-block">
+
+                <h3>Customer Details</h3>
+
+                <p>
+                    <strong>Customer:</strong>
+
+                    {% if customer.customer_type == 'individual' %}
+                        {{ customer.first_name }} {{ customer.last_name }}
+                    {% else %}
+                        {{ customer.registered_name }}
+                    {% endif %}
+                </p>
+
+                {% if customer.trading_name %}
+                <p>
+                    <strong>Trading Name:</strong>
+                    {{ customer.trading_name }}
+                </p>
+                {% endif %}
+
+                <p>
+                    <strong>Customer Code:</strong>
+                    {{ customer.customer_code }}
+                </p>
+
+                {% if customer.email %}
+                <p>
+                    <strong>Email:</strong>
+                    {{ customer.email }}
+                </p>
+                {% endif %}
+
+                {% if customer.phone_number %}
+                <p>
+                    <strong>Telephone:</strong>
+                    {{ customer.phone_number }}
+                </p>
+                {% endif %}
+
+                {% if customer.vat_number %}
+                <p>
+                    <strong>VAT Number:</strong>
+                    {{ customer.vat_number }}
+                </p>
+                {% endif %}
+
+            </div>
+
+
+            <div class="information-block">
+
+                <h3>Statement Information</h3>
+
+                <p>
+                    <strong>Statement Period:</strong>
+
+                    {{ start_date.strftime('%d/%m/%Y') }}
+                    - {{ end_date.strftime('%d/%m/%Y') }}
+                </p>
+
+                <p>
+                    <strong>Statement Date:</strong>
+                    {{ end_date.strftime('%d/%m/%Y') }}
+                </p>
+
+                <p>
+                    <strong>Customer Status:</strong>
+
+                    <span class="customer-status {{ customer.customer_status }}">
+                        {{ customer.customer_status|capitalize }}
+                    </span>
+                </p>
+
+            </div>
+
+        </div>
+
+
+        <div class="balance-summary">
+
+            <div class="balance-box">
+
+                <span>Opening Balance</span>
+
+                <strong>
+                    R{{ "{:,.2f}".format(opening_balance) }}
+                </strong>
+
+            </div>
+
+
+            <div class="balance-box">
+
+                <span>Closing Balance</span>
+
+                <strong>
+                    R{{ "{:,.2f}".format(closing_balance) }}
+                </strong>
+
+            </div>
+
+        </div>
+
+
+        <div class="statement-transactions">
+
+            <h3>Transaction Details</h3>
+
+            {% if transactions %}
+
+            <div class="table-wrapper">
+
+                <table>
+
+                    <thead>
+
+                        <tr>
+                            <th>Date</th>
+                            <th>Transaction Number</th>
+                            <th>Description</th>
+                            <th>Reference</th>
+                            <th>Due Date</th>
+                            <th class="amount">Debit</th>
+                            <th class="amount">Credit</th>
+                            <th class="amount">Balance</th>
+                        </tr>
+
+                    </thead>
+
+
+                    <tbody>
+
+                        <tr class="opening-row">
+
+                            <td colspan="5">
+                                Opening Balance
+                            </td>
+
+                            <td class="amount">-</td>
+
+                            <td class="amount">-</td>
+
+                            <td class="amount">
+                                R{{ "{:,.2f}".format(opening_balance) }}
+                            </td>
+
+                        </tr>
+
+
+                        {% for transaction in transactions %}
+
+                        <tr>
+
+                            <td>
+                                {{ transaction.transaction_date.strftime('%d/%m/%Y') }}
+                            </td>
+
+                            <td>
+                                {{ transaction.transaction_number }}
+                            </td>
+
+                            <td>
+                                {{ transaction.description or transaction.transaction_type|replace('_', ' ')|title }}
+                            </td>
+
+                            <td>
+                                {{ transaction.reference_number or '-' }}
+                            </td>
+
+                            <td>
+                                {% if transaction.due_date %}
+                                    {{ transaction.due_date.strftime('%d/%m/%Y') }}
+                                {% else %}
+                                    -
+                                {% endif %}
+                            </td>
+
+                            <td class="amount">
+                                R{{ "{:,.2f}".format(transaction.debit_amount) }}
+                            </td>
+
+                            <td class="amount">
+                                R{{ "{:,.2f}".format(transaction.credit_amount) }}
+                            </td>
+
+                            <td class="amount">
+                                R{{ "{:,.2f}".format(transaction.running_balance) }}
+                            </td>
+
+                        </tr>
+
+                        {% endfor %}
+
+                    </tbody>
+
+
+                    <tfoot>
+
+                        <tr>
+
+                            <td colspan="7">
+                                Closing Balance
+                            </td>
+
+                            <td class="amount">
+                                R{{ "{:,.2f}".format(closing_balance) }}
+                            </td>
+
+                        </tr>
+
+                    </tfoot>
+
+                </table>
+
+            </div>
+
+
+            {% else %}
+
+            <div class="empty-state">
+
+                <div class="empty-icon">
+                    <span class="empty-symbol">▤</span>
+                </div>
+
+                <h3>No Transactions Found</h3>
+
+                <p>
+                    There are no posted transactions for this customer
+                    during the selected statement period.
+                </p>
+
+                <p class="empty-balance">
+                    Closing Balance:
+
+                    <strong>
+                        R{{ "{:,.2f}".format(closing_balance) }}
+                    </strong>
+                </p>
+
+            </div>
+
+            {% endif %}
+
+        </div>
+
+
+        <div class="statement-footer">
+
+            <p>
+                This statement reflects posted customer transactions
+                recorded in the accounting system.
+            </p>
+
+            <p>
+                Please contact {{ company_name }} if you have any
+                questions regarding this statement.
+            </p>
+
+        </div>
+
+    </div>
+
+
+    <div class="page-footer">
+
+        <p>
+            &copy; {{ end_date.year }} {{ company_name }}.
+            All rights reserved.
+        </p>
+
+    </div>
+
+</div>
+
+</body>
+</html>

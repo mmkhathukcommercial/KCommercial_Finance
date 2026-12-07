@@ -1,0 +1,114 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Add Account | {{ company_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/chartOfAccounts.css') }}">
+</head>
+<body>
+
+    <div class="page-container">
+
+        <header class="page-header">
+            <div>
+                <p class="company-name">{{ company_name }}</p>
+                <h1>Add Account</h1>
+                <p class="subtitle">Create a new account for your business.</p>
+            </div>
+
+            <a href="{{ url_for('chart_of_accounts') }}" class="back-button">
+                Back to Chart of Accounts
+            </a>
+        </header>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="messages">
+                    {% for category, message in messages %}
+                        <div class="message {{ category }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <section class="form-card">
+
+            <form method="POST" action="{{ url_for('add_chart_account') }}">
+
+                <div class="form-group">
+                    <label for="account_code">Account Code *</label>
+                    <input
+                        type="text"
+                        id="account_code"
+                        name="account_code"
+                        required
+                        maxlength="30"
+                        placeholder="Example: 1020"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="account_name">Account Name *</label>
+                    <input
+                        type="text"
+                        id="account_name"
+                        name="account_name"
+                        required
+                        maxlength="150"
+                        placeholder="Enter account name"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="account_type">Account Type *</label>
+                    <select id="account_type" name="account_type" required>
+                        <option value="">Select account type</option>
+                        <option value="Asset">Asset</option>
+                        <option value="Liability">Liability</option>
+                        <option value="Equity">Equity</option>
+                        <option value="Income">Income</option>
+                        <option value="Expense">Expense</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="account_subtype">Account Subtype</label>
+                    <input
+                        type="text"
+                        id="account_subtype"
+                        name="account_subtype"
+                        maxlength="100"
+                        placeholder="Example: Current Asset"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="description">Description</label>
+                    <textarea
+                        id="description"
+                        name="description"
+                        rows="4"
+                        placeholder="Describe the purpose of this account"
+                    ></textarea>
+                </div>
+
+                <div class="form-actions">
+                    <a href="{{ url_for('chart_of_accounts') }}" class="cancel-button">
+                        Cancel
+                    </a>
+
+                    <button type="submit" class="primary-button">
+                        Save Account
+                    </button>
+                </div>
+
+            </form>
+
+        </section>
+
+    </div>
+
+</body>
+</html>

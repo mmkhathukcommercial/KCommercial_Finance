@@ -1,0 +1,188 @@
+
+<!DOCTYPE html>
+<html lang="en-ZA">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>View Reconciliation | Business name</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/viewBankReconciliation.css') }}">
+</head>
+
+<body>
+
+    <div class="page-container">
+
+        <div class="page-header">
+            <div>
+                <h1>Bank Reconciliation Details</h1>
+                <p>Review your bank statement against your accounting records.</p>
+            </div>
+
+            <a href="{{ url_for('bank_reconciliation') }}"
+               class="back-button">
+                Back to Reconciliations
+            </a>
+        </div>
+
+        <section class="details-card">
+
+            <div class="card-heading">
+                <h2>{{ reconciliation.bank_name }}</h2>
+
+                <span class="status {{ reconciliation.reconciliation_status }}">
+                    {{ reconciliation.reconciliation_status|title }}
+                </span>
+            </div>
+
+            <div class="details-grid">
+
+                <div>
+                    <label>Bank Account</label>
+                    <p>{{ reconciliation.account_type|title }}</p>
+                </div>
+
+                <div>
+                    <label>Account Holder</label>
+                    <p>{{ reconciliation.account_holder }}</p>
+                </div>
+
+                <div>
+                    <label>Account Number</label>
+                    <p>Ending {{ reconciliation.account_number[-4:] }}</p>
+                </div>
+
+                <div>
+                    <label>Linked Ledger Account</label>
+                    <p>
+                        {{ reconciliation.account_code }}
+                        - {{ reconciliation.account_name }}
+                    </p>
+                </div>
+
+                <div>
+                    <label>Statement Start Date</label>
+                    <p>{{ reconciliation.statement_start_date }}</p>
+                </div>
+
+                <div>
+                    <label>Statement End Date</label>
+                    <p>{{ reconciliation.statement_end_date }}</p>
+                </div>
+
+            </div>
+
+        </section>
+
+        <section class="balances-section">
+
+            <h2>Balance Comparison</h2>
+
+            <div class="balance-grid">
+
+                <div class="balance-card">
+                    <h3>Bank Statement</h3>
+
+                    <p>Opening Balance</p>
+                    <strong>
+                        R {{ "%.2f"|format(reconciliation.statement_opening_balance) }}
+                    </strong>
+
+                    <p>Closing Balance</p>
+                    <strong>
+                        R {{ "%.2f"|format(reconciliation.statement_closing_balance) }}
+                    </strong>
+                </div>
+
+                <div class="balance-card">
+                    <h3>Accounting Records</h3>
+
+                    <p>Opening Balance</p>
+                    <strong>
+                        R {{ "%.2f"|format(reconciliation.ledger_opening_balance) }}
+                    </strong>
+
+                    <p>Closing Balance</p>
+                    <strong>
+                        R {{ "%.2f"|format(reconciliation.ledger_closing_balance) }}
+                    </strong>
+                </div>
+
+            </div>
+
+        </section>
+
+        <section class="transactions-section">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Bank Statement Transactions</h2>
+                    <p>Transactions imported or entered for this statement.</p>
+                </div>
+            </div>
+
+            {% if transactions %}
+
+                <div class="table-container">
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Description</th>
+                                <th>Reference</th>
+                                <th>Deposit</th>
+                                <th>Withdrawal</th>
+                                <th>Matching Status</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            {% for transaction in transactions %}
+                                <tr>
+                                    <td>{{ transaction.transaction_date }}</td>
+                                    <td>{{ transaction.description }}</td>
+                                    <td>{{ transaction.reference_number or '-' }}</td>
+
+                                    <td>
+                                        R {{ "%.2f"|format(transaction.deposit) }}
+                                    </td>
+
+                                    <td>
+                                        R {{ "%.2f"|format(transaction.withdrawal) }}
+                                    </td>
+
+                                    <td>
+                                        <span class="transaction-status {{ transaction.match_status }}">
+                                            {{ transaction.match_status|title }}
+                                        </span>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+
+                </div>
+
+            {% else %}
+
+                <div class="empty-message">
+                    <h3>No Bank Transactions Yet</h3>
+
+                    <p>
+                        No statement transactions have been entered for this
+                        reconciliation.
+                    </p>
+                </div>
+
+            {% endif %}
+
+        </section>
+
+    </div>
+
+</body>
+</html>

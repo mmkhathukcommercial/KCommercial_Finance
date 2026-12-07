@@ -1,0 +1,131 @@
+
+<!DOCTYPE html>
+<html lang="en-ZA">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Link Bank Accounts | Business name</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/linkBankAccounts.css') }}">
+</head>
+
+<body>
+
+    <div class="container">
+
+        <div class="page-header">
+            <h2>Link Bank Accounts</h2>
+
+            <a href="{{ url_for('business_owner_dashboard') }}"
+               class="back-button">
+                Back to Dashboard
+            </a>
+        </div>
+
+        <p class="subtitle">
+            Link each registered business bank account to its
+            corresponding account in your Chart of Accounts.
+        </p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="messages">
+                    {% for category, message in messages %}
+                        <div class="message {{ category }}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        {% if bank_accounts %}
+
+            {% for bank in bank_accounts %}
+
+                <div class="bank-card">
+
+                    <h3>{{ bank.bank_name }}</h3>
+
+                    <p>
+                        Account holder: {{ bank.account_holder }}
+                    </p>
+
+                    <p>
+                        Account number ending:
+                        {{ bank.account_number[-4:] }}
+                    </p>
+
+                    <p>
+                        Account type: {{ bank.account_type|title }}
+                    </p>
+
+                    <form method="POST"
+                          action="{{ url_for('link_bank_ledger_accounts') }}">
+
+                        <input type="hidden"
+                               name="bank_account_id"
+                               value="{{ bank.bank_account_id }}">
+
+                        <label for="ledger_account_{{ bank.bank_account_id }}">
+                            Linked Ledger Account
+                        </label>
+
+                        <select name="ledger_account_id"
+                                id="ledger_account_{{ bank.bank_account_id }}"
+                                required>
+
+                            <option value="">Select ledger account</option>
+
+                            {% for account in ledger_accounts %}
+
+                                <option value="{{ account.account_id }}"
+                                    {% if bank.ledger_account_id == account.account_id %}
+                                        selected
+                                    {% endif %}>
+
+                                    {{ account.account_code }} -
+                                    {{ account.account_name }}
+
+                                </option>
+
+                            {% endfor %}
+
+                        </select>
+
+                        <button type="submit" class="primary-button">
+                            Save Account Link
+                        </button>
+
+                    </form>
+
+                    {% if bank.ledger_account_id %}
+                        <p class="linked">Ledger account linked</p>
+                    {% else %}
+                        <p class="unlinked">Not yet linked</p>
+                    {% endif %}
+
+                </div>
+
+            {% endfor %}
+
+        {% else %}
+
+            <div class="empty-card">
+                <h3>No Bank Accounts Found</h3>
+
+                <p>
+                    No registered business bank accounts were found.
+                    Add a bank account to your business profile first.
+                </p>
+            </div>
+
+        {% endif %}
+
+    </div>
+
+</body>
+</html>

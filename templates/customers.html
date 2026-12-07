@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Customers & Debtors | {{ company_name }}</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/customers.css') }}">
+</head>
+
+<body>
+
+<div class="page-container">
+
+    <header class="page-header">
+
+        <div>
+            <p class="eyebrow">CUSTOMER MANAGEMENT</p>
+            <h1>Customers & Debtors</h1>
+            <p class="subtitle">
+                Manage your customers, contact information and payment terms.
+            </p>
+            <span class="company-name">{{ company_name }}</span>
+        </div>
+
+        <a href="{{ url_for('business_owner_dashboard') }}"
+           class="btn btn-outline">
+            Back to Dashboard
+        </a>
+
+    </header>
+
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+
+                {% if category == 'success' %}
+                    <div class="success-message">{{ message }}</div>
+                {% elif category == 'error' %}
+                    <div class="error-message">{{ message }}</div>
+                {% endif %}
+
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+
+    <section class="summary-card">
+
+        <div>
+            <span class="summary-label">Total Customers Found</span>
+            <h2>{{ customers|length }}</h2>
+            <p>Customers matching your current search and filters.</p>
+        </div>
+
+        <div class="summary-icon">♙</div>
+
+    </section>
+
+
+    <section class="customer-panel">
+
+        <div class="panel-heading">
+
+            <div>
+                <h2>Customer List</h2>
+                <p>View and manage your registered customers.</p>
+            </div>
+
+            <div class="panel-actions">
+
+                <a href="{{ url_for('customer_age_analysis') }}"
+                    class="btn btn-primary">
+                        Customer Age Analysis
+                </a>
+
+                <a href="{{ url_for('add_customer') }}"
+                   class="btn btn-primary">
+                    + Add Customer
+                </a>
+
+            </div>
+
+        </div>
+
+
+        <form method="GET"
+              action="{{ url_for('customers') }}"
+              class="filter-form">
+
+            <div class="search-field">
+
+                <label for="search">Search customers</label>
+
+                <input type="search"
+                       id="search"
+                       name="search"
+                       value="{{ search }}"
+                       placeholder="Search code, name, email or phone">
+
+            </div>
+
+
+            <div class="status-field">
+
+                <label for="status">Customer Status</label>
+
+                <select name="status" id="status">
+
+                    <option value="active"
+                        {% if selected_status == 'active' %}selected{% endif %}>
+                        Active
+                    </option>
+
+                    <option value="inactive"
+                        {% if selected_status == 'inactive' %}selected{% endif %}>
+                        Inactive
+                    </option>
+
+                    <option value="blocked"
+                        {% if selected_status == 'blocked' %}selected{% endif %}>
+                        Blocked
+                    </option>
+
+                    <option value="all"
+                        {% if selected_status == 'all' %}selected{% endif %}>
+                        All Statuses
+                    </option>
+
+                </select>
+
+            </div>
+
+            <button type="submit" class="btn btn-primary">
+                Search
+            </button>
+
+            <a href="{{ url_for('customers', status='active') }}"
+               class="btn btn-outline">
+                Clear
+            </a>
+
+        </form>
+
+
+        <div class="table-wrapper">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Customer Code</th>
+                        <th>Customer Name</th>
+                        <th>Type</th>
+                        <th>Email</th>
+                        <th>Phone</th>
+                        <th>Payment Terms</th>
+                        <th>Credit Limit</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+
+                <tbody>
+
+                    {% if customers %}
+
+                        {% for customer in customers %}
+
+                            <tr>
+
+                                <td>
+                                    <strong>{{ customer.customer_code }}</strong>
+                                </td>
+
+                                <td>
+                                    {% if customer.customer_type == 'individual' %}
+
+                                        {{ customer.first_name }}
+                                        {{ customer.last_name }}
+
+                                    {% else %}
+
+                                        {{ customer.trading_name or customer.registered_name }}
+
+                                    {% endif %}
+                                </td>
+
+                                <td>
+                                    {{ customer.customer_type|title }}
+                                </td>
+
+                                <td>
+                                    {{ customer.email or '—' }}
+                                </td>
+
+                                <td>
+                                    {{ customer.phone_number or '—' }}
+                                </td>
+
+                                <td>
+                                    {{ customer.payment_term or 'Not assigned' }}
+                                </td>
+
+                                <td>
+                                    R {{ "{:,.2f}".format(customer.credit_limit|float) }}
+                                </td>
+
+                                <td>
+                                    <span class="status {{ customer.customer_status }}">
+                                        {{ customer.customer_status|title }}
+                                    </span>
+                                </td>
+
+                                <td>
+                                    <a href="{{ url_for('view_customer', customer_id=customer.customer_id) }}"
+                                       class="view-link">
+                                        View
+                                    </a>
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    {% else %}
+
+                        <tr>
+                            <td colspan="9" class="empty-state">
+
+                                <div class="empty-icon">♙</div>
+
+                                <strong>No customers found</strong>
+
+                                <p>
+                                    No customers match the selected status
+                                    or search criteria.
+                                </p>
+
+                            </td>
+                        </tr>
+
+                    {% endif %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </section>
+
+
+    <footer class="page-footer">
+
+        <span>© 2026 {{ company_name }}. All rights reserved.</span>
+
+    </footer>
+
+</div>
+
+</body>
+</html>

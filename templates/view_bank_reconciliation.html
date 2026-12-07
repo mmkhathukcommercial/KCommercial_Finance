@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>View Reconciliation | Business name</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/viewBankReconciliation.css') }}">
+</head>
+
+<body>
+
+    <div class="page-container">
+
+        <div class="page-header">
+            <div>
+                <h1>Bank Reconciliation Details</h1>
+                <p>Review your bank statement against your accounting records.</p>
+            </div>
+
+            <a href="{{ url_for('bank_reconciliation') }}"
+               class="back-button">
+                Back to Reconciliations
+            </a>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="flash-message {{ category }}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <section class="details-card">
+
+            <div class="card-heading">
+                <h2>{{ reconciliation.bank_name }}</h2>
+
+                <span class="status {{ reconciliation.reconciliation_status }}">
+                    {{ reconciliation.reconciliation_status|title }}
+                </span>
+            </div>
+
+            <div class="details-grid">
+
+                <div>
+                    <label>Bank Account</label>
+                    <p>{{ reconciliation.account_type|title }}</p>
+                </div>
+
+                <div>
+                    <label>Account Holder</label>
+                    <p>{{ reconciliation.account_holder }}</p>
+                </div>
+
+                <div>
+                    <label>Account Number</label>
+                    <p>Ending {{ reconciliation.account_number[-4:] }}</p>
+                </div>
+
+                <div>
+                    <label>Linked Ledger Account</label>
+                    <p>
+                        {{ reconciliation.account_code }}
+                        - {{ reconciliation.account_name }}
+                    </p>
+                </div>
+
+                <div>
+                    <label>Statement Start Date</label>
+                    <p>{{ reconciliation.statement_start_date }}</p>
+                </div>
+
+                <div>
+                    <label>Statement End Date</label>
+                    <p>{{ reconciliation.statement_end_date }}</p>
+                </div>
+
+            </div>
+
+        </section>
+
+        <section class="balances-section">
+
+            <h2>Balance Comparison</h2>
+
+            <div class="balance-grid">
+
+                <div class="balance-card">
+                    <h3>Bank Statement</h3>
+
+                    <p>Opening Balance</p>
+                    <strong>
+                        R {{ "%.2f"|format(reconciliation.statement_opening_balance) }}
+                    </strong>
+
+                    <p>Closing Balance</p>
+                    <strong>
+                        R {{ "%.2f"|format(reconciliation.statement_closing_balance) }}
+                    </strong>
+                </div>
+
+                <div class="balance-card">
+                    <h3>Accounting Records</h3>
+
+                    <p>Opening Balance</p>
+                    <strong>
+                        R {{ "%.2f"|format(reconciliation.ledger_opening_balance) }}
+                    </strong>
+
+                    <p>Closing Balance</p>
+                    <strong>
+                        R {{ "%.2f"|format(reconciliation.ledger_closing_balance) }}
+                    </strong>
+                </div>
+
+            </div>
+
+        </section>
+
+        {% if reconciliation.reconciliation_status == 'draft' %}
+
+            <section class="transactions-section">
+
+                <div class="section-heading">
+                    <h2>Add Bank Statement Transaction</h2>
+                    <p>Enter a transaction from your bank statement.</p>
+                </div>
+
+                <form method="POST"
+                      action="{{ url_for(
+                          'add_bank_statement_transaction',
+                          reconciliation_id=reconciliation.reconciliation_id
+                      ) }}"
+                      class="transaction-form">
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+                            <label for="transaction_date">Transaction Date</label>
+                            <input
+                                type="date"
+                                id="transaction_date"
+                                name="transaction_date"
+                                min="{{ reconciliation.statement_start_date }}"
+                                max="{{ reconciliation.statement_end_date }}"
+                                required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="description">Description</label>
+                            <input
+                                type="text"
+                                id="description"
+                                name="description"
+                                maxlength="255"
+                                placeholder="Enter transaction description"
+                                required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="reference_number">Reference Number</label>
+                            <input
+                                type="text"
+                                id="reference_number"
+                                name="reference_number"
+                                maxlength="100"
+                                placeholder="Optional reference">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="deposit">Deposit (R)</label>
+                            <input
+                                type="number"
+                                id="deposit"
+                                name="deposit"
+                                min="0"
+                                step="0.01"
+                                value="0.00">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="withdrawal">Withdrawal (R)</label>
+                            <input
+                                type="number"
+                                id="withdrawal"
+                                name="withdrawal"
+                                min="0"
+                                step="0.01"
+                                value="0.00">
+                        </div>
+
+                    </div>
+
+                    <button type="submit" class="submit-button">
+                        Add Transaction
+                    </button>
+
+                </form>
+
+            </section>
+
+        {% endif %}
+
+        <section class="transactions-section">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Bank Statement Transactions</h2>
+                    <p>Transactions imported or entered for this statement.</p>
+                </div>
+            </div>
+
+            {% if transactions %}
+
+                <div class="table-container">
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Description</th>
+                                <th>Reference</th>
+                                <th>Deposit</th>
+                                <th>Withdrawal</th>
+                                <th>Matching Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            {% for transaction in transactions %}
+                                <tr>
+
+                                    <td>{{ transaction.transaction_date }}</td>
+
+                                    <td>{{ transaction.description }}</td>
+
+                                    <td>{{ transaction.reference_number or '-' }}</td>
+
+                                    <td>
+                                        R {{ "%.2f"|format(transaction.deposit) }}
+                                    </td>
+
+                                    <td>
+                                        R {{ "%.2f"|format(transaction.withdrawal) }}
+                                    </td>
+
+                                    <td>
+                                        <span class="transaction-status {{ transaction.match_status }}">
+                                            {{ transaction.match_status|title }}
+                                        </span>
+                                    </td>
+
+                                    <td>
+
+                                        {% if reconciliation.reconciliation_status == 'draft'
+                                              and transaction.match_status == 'unmatched' %}
+
+                                            {% set candidates = matching_candidates.get(
+                                                transaction.statement_transaction_id, []
+                                            ) %}
+
+                                            {% if candidates %}
+
+                                                <form method="POST"
+                                                      action="{{ url_for(
+                                                          'match_bank_statement_transaction',
+                                                          reconciliation_id=reconciliation.reconciliation_id,
+                                                          statement_transaction_id=transaction.statement_transaction_id
+                                                      ) }}"
+                                                      class="match-form">
+
+                                                    <select name="journal_line_id"
+                                                            class="match-select"
+                                                            required>
+
+                                                        <option value="">
+                                                            Select accounting transaction
+                                                        </option>
+
+                                                        {% for candidate in candidates %}
+                                                            <option value="{{ candidate.journal_line_id }}">
+                                                                {{ candidate.entry_date }}
+                                                                | {{ candidate.entry_number }}
+                                                                | {{ candidate.journal_description }}
+                                                                | R {{ "%.2f"|format(candidate.debit if candidate.debit > 0 else candidate.credit) }}
+                                                            </option>
+                                                        {% endfor %}
+
+                                                    </select>
+
+                                                    <button type="submit" class="submit-button">
+                                                        Match
+                                                    </button>
+
+                                                </form>
+
+                                            {% else %}
+
+                                                <span>No matching accounting transactions</span>
+
+                                            {% endif %}
+
+                                        {% elif transaction.match_status == 'matched' %}
+
+                                            <span>Matched</span>
+
+                                        {% elif transaction.match_status == 'ignored' %}
+
+                                            <span>Ignored</span>
+
+                                        {% else %}
+
+                                            <span>-</span>
+
+                                        {% endif %}
+
+                                    </td>
+
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+
+                </div>
+
+            {% else %}
+
+                <div class="empty-message">
+                    <h3>No Bank Transactions Yet</h3>
+
+                    <p>
+                        No statement transactions have been entered for this
+                        reconciliation.
+                    </p>
+                </div>
+
+            {% endif %}
+
+        </section>
+
+    </div>
+
+</body>
+</html>

@@ -39,28 +39,20 @@
 
                     <div>
                         <label for="trading_name">Business Trading Name</label>
-                        <input type="text"
-                               id="trading_name"
-                               name="trading_name"
-                               maxlength="200"
-                               required>
+                        <input type="text" id="trading_name"
+                               name="trading_name" maxlength="200" required>
                     </div>
 
                     <div>
                         <label for="registered_name">Registered Business Name</label>
-                        <input type="text"
-                               id="registered_name"
-                               name="registered_name"
-                               maxlength="200"
-                               required>
+                        <input type="text" id="registered_name"
+                               name="registered_name" maxlength="200" required>
                     </div>
 
                     <div>
                         <label for="registration_number">Company Registration Number</label>
-                        <input type="text"
-                               id="registration_number"
-                               name="registration_number"
-                               maxlength="100">
+                        <input type="text" id="registration_number"
+                               name="registration_number" maxlength="100">
                     </div>
 
                     <div class="form-row">
@@ -97,6 +89,18 @@
 
                     </div>
 
+                    <div>
+                        <label for="nature_of_business">
+                            Nature of Business / Business Activities
+                        </label>
+
+                        <textarea id="nature_of_business"
+                                  name="nature_of_business"
+                                  rows="4"
+                                  maxlength="1000"
+                                  placeholder="Describe the main activities, products or services offered by your business."></textarea>
+                    </div>
+
                 </div>
 
             </details>
@@ -112,42 +116,30 @@
 
                         <div>
                             <label for="business_email">Business Email</label>
-                            <input type="email"
-                                   id="business_email"
-                                   name="business_email"
-                                   maxlength="150"
-                                   required>
+                            <input type="email" id="business_email"
+                                   name="business_email" maxlength="150" required>
                         </div>
 
                         <div>
                             <label for="business_phone">Business Contact Number</label>
-                            <input type="tel"
-                                   id="business_phone"
-                                   name="business_phone"
-                                   maxlength="20"
-                                   required>
+                            <input type="tel" id="business_phone"
+                                   name="business_phone" maxlength="20" required>
                         </div>
 
                     </div>
 
                     <div>
                         <label for="physical_address">Physical Business Address</label>
-                        <input type="text"
-                               id="physical_address"
-                               name="physical_address"
-                               maxlength="255"
-                               required>
+                        <input type="text" id="physical_address"
+                               name="physical_address" maxlength="255" required>
                     </div>
 
                     <div class="form-row">
 
                         <div>
                             <label for="city">City or Town</label>
-                            <input type="text"
-                                   id="city"
-                                   name="city"
-                                   maxlength="100"
-                                   required>
+                            <input type="text" id="city"
+                                   name="city" maxlength="100" required>
                         </div>
 
                         <div>
@@ -170,20 +162,183 @@
 
                     <div>
                         <label for="postal_address">Postal Address</label>
-                        <input type="text"
-                               id="postal_address"
-                               name="postal_address"
-                               maxlength="255">
+                        <input type="text" id="postal_address"
+                               name="postal_address" maxlength="255">
                     </div>
 
                     <div>
                         <label for="website">Business Website</label>
-                        <input type="url"
-                               id="website"
-                               name="website"
-                               maxlength="255"
+                        <input type="url" id="website"
+                               name="website" maxlength="255"
                                placeholder="https://www.example.co.za">
                     </div>
+
+                </div>
+
+            </details>
+
+
+            <details class="form-section">
+
+                <summary>Directors and Management Information</summary>
+
+                <div class="section-content">
+
+                    <p>
+                        Add the details of all people officially appointed
+                        as directors or responsible managers of the business.
+                    </p>
+
+                    <div id="directors-container">
+
+                        <div class="person-entry">
+
+                            <h4>Director 1</h4>
+
+                            <div>
+                                <label>Full Name</label>
+                                <input type="text"
+                                       name="director_name[]"
+                                       maxlength="200">
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>ID or Passport Number</label>
+                                    <input type="text"
+                                           name="director_id[]"
+                                           maxlength="30">
+                                </div>
+
+                                <div>
+                                    <label>Position</label>
+                                    <input type="text"
+                                           name="director_position[]"
+                                           maxlength="100"
+                                           placeholder="e.g. Managing Director">
+                                </div>
+
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Email Address</label>
+                                    <input type="email"
+                                           name="director_email[]"
+                                           maxlength="150">
+                                </div>
+
+                                <div>
+                                    <label>Contact Number</label>
+                                    <input type="tel"
+                                           name="director_phone[]"
+                                           maxlength="20">
+                                </div>
+
+                            </div>
+
+                            <button type="button"
+                                    class="remove-entry"
+                                    onclick="removePerson(this)"
+                                    hidden>
+                                Remove Director
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                    <button type="button"
+                            class="add-entry"
+                            onclick="addDirector()">
+                        + Add Another Director
+                    </button>
+
+                </div>
+
+            </details>
+
+
+            <details class="form-section">
+
+                <summary>Ownership and Shareholder Information</summary>
+
+                <div class="section-content">
+
+                    <p>
+                        Enter the details of all business owners or shareholders
+                        and their respective ownership percentages.
+                    </p>
+
+                    <div id="owners-container">
+
+                        <div class="person-entry">
+
+                            <h4>Owner / Shareholder 1</h4>
+
+                            <div>
+                                <label>Full Name</label>
+                                <input type="text"
+                                       name="owner_name[]"
+                                       maxlength="200">
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>ID or Passport Number</label>
+                                    <input type="text"
+                                           name="owner_id[]"
+                                           maxlength="30">
+                                </div>
+
+                                <div>
+                                    <label>Ownership Percentage (%)</label>
+                                    <input type="number"
+                                           name="ownership_percentage[]"
+                                           min="0"
+                                           max="100"
+                                           step="0.01">
+                                </div>
+
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Email Address</label>
+                                    <input type="email"
+                                           name="owner_email[]"
+                                           maxlength="150">
+                                </div>
+
+                                <div>
+                                    <label>Contact Number</label>
+                                    <input type="tel"
+                                           name="owner_phone[]"
+                                           maxlength="20">
+                                </div>
+
+                            </div>
+
+                            <button type="button"
+                                    class="remove-entry"
+                                    onclick="removePerson(this)"
+                                    hidden>
+                                Remove Owner / Shareholder
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                    <button type="button"
+                            class="add-entry"
+                            onclick="addOwner()">
+                        + Add Another Owner / Shareholder
+                    </button>
 
                 </div>
 
@@ -198,10 +353,8 @@
 
                     <div>
                         <label for="income_tax">Income Tax Reference Number</label>
-                        <input type="text"
-                               id="income_tax"
-                               name="income_tax"
-                               maxlength="100">
+                        <input type="text" id="income_tax"
+                               name="income_tax" maxlength="100">
                     </div>
 
                     <div>
@@ -215,10 +368,8 @@
 
                     <div>
                         <label for="vat_number">VAT Registration Number</label>
-                        <input type="text"
-                               id="vat_number"
-                               name="vat_number"
-                               maxlength="100">
+                        <input type="text" id="vat_number"
+                               name="vat_number" maxlength="100">
 
                         <small class="hint">
                             Required only if your business is VAT registered.
@@ -226,28 +377,429 @@
                     </div>
 
                     <div>
+                        <label for="vat_method">VAT Accounting Method</label>
+                        <select id="vat_method" name="vat_method">
+                            <option value="">Select VAT method</option>
+                            <option value="invoice_basis">Invoice Basis (Standard)</option>
+                            <option value="payments_basis">Payments Basis</option>
+                        </select>
+
+                        <small class="hint">
+                            Payments basis is subject to SARS eligibility requirements.
+                        </small>
+                    </div>
+
+                    <div>
+                        <label for="vat_period_frequency">VAT Reporting Frequency</label>
+                        <select id="vat_period_frequency" name="vat_period_frequency">
+                            <option value="">Select reporting frequency</option>
+                            <option value="monthly">Monthly</option>
+                            <option value="bi_monthly">Every two months</option>
+                            <option value="six_monthly">Every six months</option>
+                        </select>
+                    </div>
+
+                    <div>
                         <label for="paye_number">PAYE Reference Number</label>
-                        <input type="text"
-                               id="paye_number"
-                               name="paye_number"
-                               maxlength="100">
+                        <input type="text" id="paye_number"
+                               name="paye_number" maxlength="100">
                     </div>
 
                     <div>
                         <label for="uif_number">UIF Registration Number</label>
-                        <input type="text"
-                               id="uif_number"
-                               name="uif_number"
-                               maxlength="100">
+                        <input type="text" id="uif_number"
+                               name="uif_number" maxlength="100">
                     </div>
 
                     <div>
                         <label for="sdl_number">SDL Registration Number</label>
-                        <input type="text"
-                               id="sdl_number"
-                               name="sdl_number"
-                               maxlength="100">
+                        <input type="text" id="sdl_number"
+                               name="sdl_number" maxlength="100">
                     </div>
+
+                </div>
+
+            </details>
+
+
+            <details class="form-section">
+
+                <summary>Customer and Supplier Payment Terms</summary>
+
+                <div class="section-content">
+
+                    <p>
+                        Set the standard payment periods your business offers
+                        customers and receives from suppliers.
+                    </p>
+
+                    <h4>Customer Payment Terms</h4>
+
+                    <div>
+                        <label for="customer_credit_days">
+                            Number of Days Customers Have to Pay
+                        </label>
+
+                        <input type="number"
+                               id="customer_credit_days"
+                               name="customer_credit_days"
+                               min="0"
+                               max="365"
+                               value="30"
+                               required>
+                    </div>
+
+                    <div>
+                        <label for="customer_discount_percent">
+                            Early Payment Discount (%)
+                        </label>
+
+                        <input type="number"
+                               id="customer_discount_percent"
+                               name="customer_discount_percent"
+                               min="0"
+                               max="100"
+                               step="0.01">
+                    </div>
+
+                    <div>
+                        <label for="customer_discount_days">
+                            Discount Available Within (Days)
+                        </label>
+
+                        <input type="number"
+                               id="customer_discount_days"
+                               name="customer_discount_days"
+                               min="0"
+                               max="365">
+                    </div>
+
+                    <div>
+                        <label for="customer_payment_description">
+                            Additional Customer Payment Conditions
+                        </label>
+
+                        <textarea id="customer_payment_description"
+                                  name="customer_payment_description"
+                                  rows="3"
+                                  maxlength="1000"></textarea>
+                    </div>
+
+                    <h4>Supplier Payment Terms</h4>
+
+                    <div>
+                        <label for="supplier_credit_days">
+                            Number of Days Your Business Has to Pay Suppliers
+                        </label>
+
+                        <input type="number"
+                               id="supplier_credit_days"
+                               name="supplier_credit_days"
+                               min="0"
+                               max="365"
+                               value="30"
+                               required>
+                    </div>
+
+                    <div>
+                        <label for="supplier_discount_percent">
+                            Early Payment Discount Offered by Suppliers (%)
+                        </label>
+
+                        <input type="number"
+                               id="supplier_discount_percent"
+                               name="supplier_discount_percent"
+                               min="0"
+                               max="100"
+                               step="0.01">
+                    </div>
+
+                    <div>
+                        <label for="supplier_discount_days">
+                            Supplier Discount Available Within (Days)
+                        </label>
+
+                        <input type="number"
+                               id="supplier_discount_days"
+                               name="supplier_discount_days"
+                               min="0"
+                               max="365">
+                    </div>
+
+                    <div>
+                        <label for="supplier_payment_description">
+                            Additional Supplier Payment Conditions
+                        </label>
+
+                        <textarea id="supplier_payment_description"
+                                  name="supplier_payment_description"
+                                  rows="3"
+                                  maxlength="1000"></textarea>
+                    </div>
+
+                </div>
+
+            </details>
+
+
+            <details class="form-section">
+
+                <summary>Financing and Loans</summary>
+
+                <div class="section-content">
+
+                    <p>
+                        Add the business's loans, overdrafts, asset financing
+                        and other financing arrangements.
+                    </p>
+
+                    <div id="financing-container">
+
+                        <div class="person-entry financing-entry">
+
+                            <h4>Financing Arrangement 1</h4>
+
+                            <div>
+                                <label>Financing Type</label>
+                                <select name="financing_type[]">
+                                    <option value="">Select financing type</option>
+                                    <option value="business_loan">Business Loan</option>
+                                    <option value="overdraft">Overdraft</option>
+                                    <option value="asset_finance">Asset Finance</option>
+                                    <option value="vehicle_finance">Vehicle Finance</option>
+                                    <option value="mortgage">Mortgage</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Lender Name</label>
+                                    <input type="text"
+                                           name="lender_name[]"
+                                           maxlength="200">
+                                </div>
+
+                                <div>
+                                    <label>Agreement Reference</label>
+                                    <input type="text"
+                                           name="agreement_reference[]"
+                                           maxlength="100">
+                                </div>
+
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Original Financing Amount (R)</label>
+                                    <input type="number"
+                                           name="original_amount[]"
+                                           min="0"
+                                           step="0.01">
+                                </div>
+
+                                <div>
+                                    <label>Outstanding Amount (R)</label>
+                                    <input type="number"
+                                           name="outstanding_amount[]"
+                                           min="0"
+                                           step="0.01">
+                                </div>
+
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Interest Rate (%)</label>
+                                    <input type="number"
+                                           name="interest_rate[]"
+                                           min="0"
+                                           step="0.0001">
+                                </div>
+
+                                <div>
+                                    <label>Monthly Instalment (R)</label>
+                                    <input type="number"
+                                           name="monthly_installment[]"
+                                           min="0"
+                                           step="0.01">
+                                </div>
+
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Start Date</label>
+                                    <input type="date" name="financing_start_date[]">
+                                </div>
+
+                                <div>
+                                    <label>End Date</label>
+                                    <input type="date" name="financing_end_date[]">
+                                </div>
+
+                            </div>
+
+                            <div>
+                                <label>Repayment Frequency</label>
+                                <select name="repayment_frequency[]">
+                                    <option value="">Select frequency</option>
+                                    <option value="weekly">Weekly</option>
+                                    <option value="fortnightly">Fortnightly</option>
+                                    <option value="monthly">Monthly</option>
+                                    <option value="quarterly">Quarterly</option>
+                                    <option value="other">Other</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label>Security or Collateral Description</label>
+                                <textarea name="security_description[]"
+                                          rows="2"
+                                          maxlength="1000"></textarea>
+                            </div>
+
+                            <div>
+                                <label>Financing Notes</label>
+                                <textarea name="financing_notes[]"
+                                          rows="2"
+                                          maxlength="1000"></textarea>
+                            </div>
+
+                            <button type="button"
+                                    class="remove-entry"
+                                    onclick="removeEntry(this)">
+                                Remove Financing Arrangement
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                    <button type="button"
+                            class="add-entry"
+                            onclick="addFinancing()">
+                        + Add Another Financing Arrangement
+                    </button>
+
+                </div>
+
+            </details>
+
+
+            <details class="form-section">
+
+                <summary>Business Bank Accounts</summary>
+
+                <div class="section-content">
+
+                    <p>
+                        Add the bank accounts used by your business.
+                        You can register multiple accounts and select
+                        one as the default account.
+                    </p>
+
+                    <div id="bank-accounts-container">
+
+                        <div class="person-entry bank-entry">
+
+                            <h4>Bank Account 1</h4>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Bank Name</label>
+                                    <input type="text"
+                                           name="bank_name[]"
+                                           maxlength="150">
+                                </div>
+
+                                <div>
+                                    <label>Account Holder</label>
+                                    <input type="text"
+                                           name="account_holder[]"
+                                           maxlength="200">
+                                </div>
+
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Account Number</label>
+                                    <input type="text"
+                                           name="account_number[]"
+                                           maxlength="50">
+                                </div>
+
+                                <div>
+                                    <label>Account Type</label>
+                                    <select name="bank_account_type[]">
+                                        <option value="">Select account type</option>
+                                        <option value="current">Current</option>
+                                        <option value="savings">Savings</option>
+                                        <option value="transmission">Transmission</option>
+                                        <option value="credit_card">Credit Card</option>
+                                        <option value="other">Other</option>
+                                    </select>
+                                </div>
+
+                            </div>
+
+                            <div class="form-row">
+
+                                <div>
+                                    <label>Branch Code</label>
+                                    <input type="text"
+                                           name="branch_code[]"
+                                           maxlength="20">
+                                </div>
+
+                                <div>
+                                    <label>SWIFT Code</label>
+                                    <input type="text"
+                                           name="swift_code[]"
+                                           maxlength="20">
+                                </div>
+
+                            </div>
+
+                            <div>
+                                <label>Currency</label>
+                                <select name="currency_code[]">
+                                    <option value="ZAR" selected>ZAR - South African Rand</option>
+                                    <option value="USD">USD - US Dollar</option>
+                                    <option value="EUR">EUR - Euro</option>
+                                    <option value="GBP">GBP - British Pound</option>
+                                </select>
+                            </div>
+
+                            <label class="check-row">
+                                <input type="checkbox"
+                                       name="bank_is_default_0"
+                                       value="1">
+                                <span>Set as default bank account</span>
+                            </label>
+
+                            <button type="button"
+                                    class="remove-entry"
+                                    onclick="removeEntry(this)">
+                                Remove Bank Account
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                    <button type="button"
+                            class="add-entry"
+                            onclick="addBankAccount()">
+                        + Add Another Bank Account
+                    </button>
 
                 </div>
 
@@ -264,20 +816,14 @@
 
                         <div>
                             <label for="employees">Number of Employees</label>
-                            <input type="number"
-                                   id="employees"
-                                   name="employees"
-                                   min="0"
-                                   step="1"
-                                   required>
+                            <input type="number" id="employees"
+                                   name="employees" min="0" step="1" required>
                         </div>
 
                         <div>
                             <label for="start_date">Business Start Date</label>
-                            <input type="date"
-                                   id="start_date"
-                                   name="start_date"
-                                   required>
+                            <input type="date" id="start_date"
+                                   name="start_date" required>
                         </div>
 
                     </div>
@@ -312,6 +858,16 @@
                             </select>
                         </div>
 
+                    </div>
+
+                    <div>
+                        <label for="payroll_frequency">Preferred Payroll Frequency</label>
+                        <select id="payroll_frequency" name="payroll_frequency">
+                            <option value="">Select payroll frequency</option>
+                            <option value="weekly">Weekly</option>
+                            <option value="fortnightly">Fortnightly</option>
+                            <option value="monthly">Monthly</option>
+                        </select>
                     </div>
 
                 </div>
@@ -374,6 +930,230 @@
         </form>
 
     </div>
+
+
+    <script>
+
+        function addDirector() {
+
+            const container = document.getElementById("directors-container");
+
+            const director = document.createElement("div");
+
+            director.className = "person-entry";
+
+            director.innerHTML = `
+                <h4>Director</h4>
+
+                <div>
+                    <label>Full Name</label>
+                    <input type="text" name="director_name[]" maxlength="200">
+                </div>
+
+                <div class="form-row">
+                    <div>
+                        <label>ID or Passport Number</label>
+                        <input type="text" name="director_id[]" maxlength="30">
+                    </div>
+
+                    <div>
+                        <label>Position</label>
+                        <input type="text"
+                               name="director_position[]"
+                               maxlength="100"
+                               placeholder="e.g. Director">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div>
+                        <label>Email Address</label>
+                        <input type="email" name="director_email[]" maxlength="150">
+                    </div>
+
+                    <div>
+                        <label>Contact Number</label>
+                        <input type="tel" name="director_phone[]" maxlength="20">
+                    </div>
+                </div>
+
+                <button type="button"
+                        class="remove-entry"
+                        onclick="removeEntry(this)">
+                    Remove Director
+                </button>
+            `;
+
+            container.appendChild(director);
+
+            updateNumbers("directors-container", "Director");
+        }
+
+
+        function addOwner() {
+
+            const container = document.getElementById("owners-container");
+
+            const owner = document.createElement("div");
+
+            owner.className = "person-entry";
+
+            owner.innerHTML = `
+                <h4>Owner / Shareholder</h4>
+
+                <div>
+                    <label>Full Name</label>
+                    <input type="text" name="owner_name[]" maxlength="200">
+                </div>
+
+                <div class="form-row">
+                    <div>
+                        <label>ID or Passport Number</label>
+                        <input type="text" name="owner_id[]" maxlength="30">
+                    </div>
+
+                    <div>
+                        <label>Ownership Percentage (%)</label>
+                        <input type="number"
+                               name="ownership_percentage[]"
+                               min="0"
+                               max="100"
+                               step="0.01">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div>
+                        <label>Email Address</label>
+                        <input type="email" name="owner_email[]" maxlength="150">
+                    </div>
+
+                    <div>
+                        <label>Contact Number</label>
+                        <input type="tel" name="owner_phone[]" maxlength="20">
+                    </div>
+                </div>
+
+                <button type="button"
+                        class="remove-entry"
+                        onclick="removeEntry(this)">
+                    Remove Owner / Shareholder
+                </button>
+            `;
+
+            container.appendChild(owner);
+
+            updateNumbers("owners-container", "Owner / Shareholder");
+        }
+
+
+        function addFinancing() {
+
+            const container = document.getElementById("financing-container");
+            const entry = container.querySelector(".financing-entry").cloneNode(true);
+
+            entry.querySelectorAll("input, select, textarea").forEach(field => {
+                field.value = "";
+            });
+
+            container.appendChild(entry);
+
+            updateNumbers("financing-container", "Financing Arrangement");
+        }
+
+
+        function addBankAccount() {
+
+            const container = document.getElementById("bank-accounts-container");
+            const entry = container.querySelector(".bank-entry").cloneNode(true);
+
+            entry.querySelectorAll("input").forEach(field => {
+                if (field.type === "checkbox") {
+                    field.checked = false;
+                } else {
+                    field.value = "";
+                }
+            });
+
+            entry.querySelectorAll("select").forEach(field => {
+                field.selectedIndex = 0;
+            });
+
+            const currency = entry.querySelector('[name="currency_code[]"]');
+
+            if (currency) {
+                currency.value = "ZAR";
+            }
+
+            container.appendChild(entry);
+
+            updateNumbers("bank-accounts-container", "Bank Account");
+        }
+
+
+        function removePerson(button) {
+
+            const entry = button.closest(".person-entry");
+            const container = entry.parentElement;
+
+            if (container.querySelectorAll(".person-entry").length <= 1) {
+                return;
+            }
+
+            entry.remove();
+
+            if (container.id === "directors-container") {
+                updateNumbers("directors-container", "Director");
+            } else {
+                updateNumbers("owners-container", "Owner / Shareholder");
+            }
+        }
+
+
+        function removeEntry(button) {
+
+            const entry = button.closest(".person-entry");
+            const container = entry.parentElement;
+
+            if (container.querySelectorAll(".person-entry").length <= 1) {
+                return;
+            }
+
+            entry.remove();
+
+            if (container.id === "directors-container") {
+                updateNumbers("directors-container", "Director");
+            } else if (container.id === "owners-container") {
+                updateNumbers("owners-container", "Owner / Shareholder");
+            } else if (container.id === "financing-container") {
+                updateNumbers("financing-container", "Financing Arrangement");
+            } else {
+                updateNumbers("bank-accounts-container", "Bank Account");
+            }
+        }
+
+
+        function updateNumbers(containerId, heading) {
+
+            const entries = document.querySelectorAll(
+                `#${containerId} .person-entry`
+            );
+
+            entries.forEach((entry, index) => {
+
+                entry.querySelector("h4").textContent =
+                    `${heading} ${index + 1}`;
+
+                const removeButton = entry.querySelector(".remove-entry");
+
+                if (removeButton) {
+                    removeButton.hidden = entries.length === 1;
+                }
+
+            });
+        }
+
+    </script>
 
 </body>
 </html>

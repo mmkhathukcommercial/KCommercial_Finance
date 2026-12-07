@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Customer Age Analysis | {{ company_name }}</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/customerAgeAnalysis.css') }}">
+</head>
+
+<body>
+
+<div class="page-container">
+
+    <header class="page-header">
+
+        <div>
+            <p class="eyebrow">CUSTOMER MANAGEMENT</p>
+
+            <h1>Customer Age Analysis</h1>
+
+            <p class="subtitle">
+                Review outstanding customer balances and overdue amounts.
+            </p>
+
+            <span class="company-name">{{ company_name }}</span>
+        </div>
+
+        <div class="header-buttons">
+
+            <a href="{{ url_for('customers') }}"
+               class="btn btn-outline">
+                Back to Customers
+            </a>
+
+            <a href="{{ url_for('business_owner_dashboard') }}"
+               class="btn btn-outline">
+                Back to Dashboard
+            </a>
+
+        </div>
+
+    </header>
+
+
+    <section class="filter-card">
+
+        <form method="GET"
+              action="{{ url_for('customer_age_analysis') }}"
+              class="filter-form">
+
+            <div class="date-field">
+
+                <label for="report_date">Reporting Date</label>
+
+                <input type="date"
+                       id="report_date"
+                       name="report_date"
+                       value="{{ report_date.strftime('%Y-%m-%d') }}"
+                       required>
+
+            </div>
+
+            <div class="filter-actions">
+
+                <button type="submit" class="btn btn-primary">
+                    Generate Report
+                </button>
+
+                <a href="{{ url_for('customer_age_analysis') }}"
+                   class="btn btn-outline">
+                    Clear
+                </a>
+
+            </div>
+
+            <button type="button"
+                    class="btn btn-primary btn-print"
+                    onclick="window.print()">
+                Print Report
+            </button>
+
+        </form>
+
+    </section>
+
+
+    <section class="summary-grid">
+
+        <div class="summary-card">
+            <span>Current</span>
+
+            <h2>
+                R {{ "{:,.2f}".format(overall_totals.current|float) }}
+            </h2>
+
+            <p>Not yet overdue</p>
+        </div>
+
+        <div class="summary-card">
+            <span>30 Days</span>
+
+            <h2>
+                R {{ "{:,.2f}".format(overall_totals['30_days']|float) }}
+            </h2>
+
+            <p>1–30 days overdue</p>
+        </div>
+
+        <div class="summary-card">
+            <span>60 Days</span>
+
+            <h2>
+                R {{ "{:,.2f}".format(overall_totals['60_days']|float) }}
+            </h2>
+
+            <p>31–60 days overdue</p>
+        </div>
+
+        <div class="summary-card">
+            <span>90 Days</span>
+
+            <h2>
+                R {{ "{:,.2f}".format(overall_totals['90_days']|float) }}
+            </h2>
+
+            <p>61–90 days overdue</p>
+        </div>
+
+        <div class="summary-card">
+            <span>120+ Days</span>
+
+            <h2>
+                R {{ "{:,.2f}".format(overall_totals['120_plus']|float) }}
+            </h2>
+
+            <p>More than 90 days overdue</p>
+        </div>
+
+    </section>
+
+
+    <section class="total-card">
+
+        <div>
+
+            <span>Total Outstanding Debtors</span>
+
+            <h2>
+                R {{ "{:,.2f}".format(overall_totals.total_outstanding|float) }}
+            </h2>
+
+            <p>
+                Outstanding customer balances as at
+                {{ report_date.strftime('%d %B %Y') }}
+            </p>
+
+        </div>
+
+    </section>
+
+
+    <section class="report-panel">
+
+        <div class="panel-heading">
+
+            <div>
+
+                <h2>Customer Age Analysis</h2>
+
+                <p>
+                    Customer balances grouped according to overdue periods.
+                </p>
+
+            </div>
+
+        </div>
+
+
+        <div class="table-wrapper">
+
+            <table>
+
+                <thead>
+
+                    <tr>
+                        <th>Customer Code</th>
+                        <th>Customer Name</th>
+                        <th>Current</th>
+                        <th>30 Days</th>
+                        <th>60 Days</th>
+                        <th>90 Days</th>
+                        <th>120+ Days</th>
+                        <th>Total Outstanding</th>
+                        <th>Missing Dates</th>
+                        <th>Action</th>
+                    </tr>
+
+                </thead>
+
+
+                <tbody>
+
+                    {% if customers %}
+
+                        {% for customer in customers %}
+
+                            <tr>
+
+                                <td>
+                                    <strong>
+                                        {{ customer.customer_code }}
+                                    </strong>
+                                </td>
+
+                                <td>
+                                    {{ customer.customer_name }}
+                                </td>
+
+                                <td>
+                                    R {{ "{:,.2f}".format(customer.age_buckets.current|float) }}
+                                </td>
+
+                                <td>
+                                    R {{ "{:,.2f}".format(customer.age_buckets['30_days']|float) }}
+                                </td>
+
+                                <td>
+                                    R {{ "{:,.2f}".format(customer.age_buckets['60_days']|float) }}
+                                </td>
+
+                                <td>
+                                    R {{ "{:,.2f}".format(customer.age_buckets['90_days']|float) }}
+                                </td>
+
+                                <td>
+                                    R {{ "{:,.2f}".format(customer.age_buckets['120_plus']|float) }}
+                                </td>
+
+                                <td>
+                                    <strong>
+                                        R {{ "{:,.2f}".format(customer.total_outstanding|float) }}
+                                    </strong>
+                                </td>
+
+                                <td>
+
+                                    {% if customer.missing_date_details %}
+
+                                        <span class="warning-status"
+                                              title="{{ customer.missing_date_details|join('; ') }}">
+                                            {{ customer.missing_date_details|length }}
+                                            warning(s)
+                                        </span>
+
+                                    {% else %}
+
+                                        <span class="normal-status">
+                                            None
+                                        </span>
+
+                                    {% endif %}
+
+                                </td>
+
+                                <td>
+
+                                    <a href="{{ url_for('view_customer', customer_id=customer.customer_id) }}"
+                                       class="btn btn-view">
+                                        View Customer
+                                    </a>
+
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+
+                        <tr class="total-row">
+
+                            <td colspan="2">
+                                Overall Total
+                            </td>
+
+                            <td>
+                                R {{ "{:,.2f}".format(overall_totals.current|float) }}
+                            </td>
+
+                            <td>
+                                R {{ "{:,.2f}".format(overall_totals['30_days']|float) }}
+                            </td>
+
+                            <td>
+                                R {{ "{:,.2f}".format(overall_totals['60_days']|float) }}
+                            </td>
+
+                            <td>
+                                R {{ "{:,.2f}".format(overall_totals['90_days']|float) }}
+                            </td>
+
+                            <td>
+                                R {{ "{:,.2f}".format(overall_totals['120_plus']|float) }}
+                            </td>
+
+                            <td>
+                                R {{ "{:,.2f}".format(overall_totals.total_outstanding|float) }}
+                            </td>
+
+                            <td>—</td>
+
+                            <td>—</td>
+
+                        </tr>
+
+                    {% else %}
+
+                        <tr>
+
+                            <td colspan="10" class="empty-state">
+                                No customer records found.
+                            </td>
+
+                        </tr>
+
+                    {% endif %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </section>
+
+
+    <section class="additional-summary">
+
+        <h2>Unallocated Transactions</h2>
+
+        <p>
+            These amounts are displayed separately because payment allocation
+            has not yet been implemented. They are not deducted from the
+            outstanding invoice balances.
+        </p>
+
+        <div class="additional-grid">
+
+            <div class="additional-card">
+
+                <span>Unallocated Receipts</span>
+
+                <h3>
+                    R {{ "{:,.2f}".format(overall_totals.unallocated_receipts|float) }}
+                </h3>
+
+            </div>
+
+            <div class="additional-card">
+
+                <span>Unallocated Credits</span>
+
+                <h3>
+                    R {{ "{:,.2f}".format(overall_totals.unallocated_credits|float) }}
+                </h3>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <footer class="page-footer">
+
+        <span>
+            © 2026 {{ company_name }}. All rights reserved.
+        </span>
+
+        <span>
+            Report generated for {{ report_date.strftime('%d %B %Y') }}
+        </span>
+
+    </footer>
+
+</div>
+
+</body>
+</html>

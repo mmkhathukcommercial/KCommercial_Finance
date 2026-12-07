@@ -1,0 +1,136 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Journals | {{ company_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/journals.css') }}">
+</head>
+<body>
+
+    <main class="page-container">
+
+        <header class="page-header">
+            <div>
+                <h1>Journals</h1>
+                <p>{{ company_name }}</p>
+            </div>
+
+            <a href="{{ url_for('business_owner_dashboard') }}" class="secondary-button">
+                Back to Dashboard
+            </a>
+        </header>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="flash-message {{ category }}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <section class="content-card">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Journal Entries</h2>
+                    <p>View and manage your company's accounting journals.</p>
+                </div>
+
+                <a href="{{ url_for('create_journal') }}" class="primary-button">
+                    Create Journal
+                </a>
+            </div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Journal Number</th>
+                            <th>Date</th>
+                            <th>Reference</th>
+                            <th>Description</th>
+                            <th>Total Debit</th>
+                            <th>Total Credit</th>
+                            <th>Status</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for journal in journal_entries %}
+                            <tr>
+                                <td>
+                                    {{ journal.entry_number }}
+
+                                    {% if journal.display_status == 'reversal' %}
+                                        <small class="reversal-label">
+                                            Reversal Journal
+                                        </small>
+                                    {% endif %}
+                                </td>
+
+                                <td>
+                                    {{ journal.entry_date.strftime('%d/%m/%Y') }}
+                                </td>
+
+                                <td>
+                                    {{ journal.reference_number or '-' }}
+                                </td>
+
+                                <td>
+                                    {{ journal.description or '-' }}
+                                </td>
+
+                                <td>
+                                    R {{ "%.2f"|format(journal.total_debit) }}
+                                </td>
+
+                                <td>
+                                    R {{ "%.2f"|format(journal.total_credit) }}
+                                </td>
+
+                                <td>
+                                    <span class="status {{ journal.display_status }}">
+                                        {{ journal.display_status|capitalize }}
+                                    </span>
+
+                                    {% if journal.reversal_entry_number %}
+                                        <small class="reversal-label">
+                                            Reversal: {{ journal.reversal_entry_number }}
+                                        </small>
+                                    {% endif %}
+                                </td>
+
+                                <td>
+                                    <a
+                                        href="{{ url_for(
+                                            'view_journal',
+                                            journal_entry_id=journal.journal_entry_id
+                                        ) }}"
+                                        class="view-button"
+                                    >
+                                        View
+                                    </a>
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr>
+                                <td colspan="8" class="empty-message">
+                                    No journals have been created for this business yet.
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+        </section>
+
+    </main>
+
+</body>
+</html>

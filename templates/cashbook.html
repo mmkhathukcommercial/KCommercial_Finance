@@ -1,0 +1,267 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cashbook & Banking | {{ company_name }}</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/cashbook.css') }}">
+</head>
+
+<body>
+
+    <div class="page-container">
+
+        <header class="page-header">
+            <div>
+                <p class="company-name">{{ company_name }}</p>
+                <h1>Cashbook & Banking</h1>
+                <p class="subtitle">
+                    Monitor money received and money paid by your business.
+                </p>
+            </div>
+
+            <a href="{{ url_for('business_owner_dashboard') }}"
+               class="back-button">
+                Back to Dashboard
+            </a>
+        </header>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="messages">
+                    {% for category, message in messages %}
+                        <div class="message {{ category }}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <section class="filter-card">
+
+            <h2>Cashbook Filters</h2>
+
+            <form method="GET"
+                  action="{{ url_for('cashbook') }}"
+                  class="filter-form">
+
+                <div class="form-group account-select">
+                    <label for="account_id">Cash / Bank Account</label>
+
+                    <select id="account_id" name="account_id" required>
+                        {% for account in cash_accounts %}
+                            <option
+                                value="{{ account.account_id }}"
+                                {% if selected_account and selected_account.account_id == account.account_id %}
+                                    selected
+                                {% endif %}
+                            >
+                                {{ account.account_code }} -
+                                {{ account.account_name }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="date_from">From Date</label>
+                    <input
+                        type="date"
+                        id="date_from"
+                        name="date_from"
+                        value="{{ date_from }}"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="date_to">To Date</label>
+                    <input
+                        type="date"
+                        id="date_to"
+                        name="date_to"
+                        value="{{ date_to }}"
+                    >
+                </div>
+
+                <button type="submit" class="primary-button">
+                    Apply Filters
+                </button>
+
+                <a href="{{ url_for('cashbook') }}" class="clear-button">
+                    Clear
+                </a>
+
+            </form>
+
+        </section>
+
+        {% if selected_account %}
+
+            <section class="account-heading">
+                <div>
+                    <p class="small-heading">Selected Cash / Bank Account</p>
+
+                    <h2>
+                        {{ selected_account.account_code }}
+                        - {{ selected_account.account_name }}
+                    </h2>
+
+                    <p class="account-type">
+                        {{ selected_account.account_type }}
+                    </p>
+                </div>
+            </section>
+
+            <section class="summary-grid">
+
+                <div class="summary-card">
+                    <p>Opening Balance</p>
+                    <h3>R {{ "{:,.2f}".format(opening_balance) }}</h3>
+                </div>
+
+                <div class="summary-card receipt-card">
+                    <p>Total Money Received</p>
+                    <h3>R {{ "{:,.2f}".format(total_receipts) }}</h3>
+                </div>
+
+                <div class="summary-card payment-card">
+                    <p>Total Money Paid</p>
+                    <h3>R {{ "{:,.2f}".format(total_payments) }}</h3>
+                </div>
+
+                <div class="summary-card closing-card">
+                    <p>Closing Balance</p>
+                    <h3>R {{ "{:,.2f}".format(closing_balance) }}</h3>
+                </div>
+
+            </section>
+
+            <section class="cashbook-section">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Cashbook Transactions</h2>
+                        <p>
+                            Transactions are taken from posted journal entries.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="table-container">
+
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Entry Number</th>
+                                <th>Reference</th>
+                                <th>Description</th>
+                                <th>Money Received (R)</th>
+                                <th>Money Paid (R)</th>
+                                <th>Balance (R)</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            {% if date_from %}
+                                <tr class="opening-row">
+                                    <td colspan="6">Opening Balance</td>
+                                    <td class="amount">
+                                        R {{ "{:,.2f}".format(opening_balance) }}
+                                    </td>
+                                </tr>
+                            {% endif %}
+
+                            {% for transaction in transactions %}
+                                <tr>
+                                    <td>
+                                        {{ transaction.entry_date.strftime('%d/%m/%Y') }}
+                                    </td>
+
+                                    <td>
+                                        {{ transaction.entry_number or '-' }}
+                                    </td>
+
+                                    <td>
+                                        {{ transaction.reference_number or '-' }}
+                                    </td>
+
+                                    <td>
+                                        {{ transaction.line_description or transaction.journal_description or '-' }}
+                                    </td>
+
+                                    <td class="amount receipt">
+                                        {{ "{:,.2f}".format(transaction.receipt) }}
+                                    </td>
+
+                                    <td class="amount payment">
+                                        {{ "{:,.2f}".format(transaction.payment) }}
+                                    </td>
+
+                                    <td class="amount balance">
+                                        {{ "{:,.2f}".format(transaction.running_balance) }}
+                                    </td>
+                                </tr>
+
+                            {% else %}
+                                <tr>
+                                    <td colspan="7" class="empty-message">
+                                        No posted cashbook transactions were
+                                        found for this account and date range.
+                                    </td>
+                                </tr>
+                            {% endfor %}
+
+                        </tbody>
+
+                        <tfoot>
+                            <tr>
+                                <th colspan="4">Period Totals</th>
+
+                                <th class="amount">
+                                    {{ "{:,.2f}".format(total_receipts) }}
+                                </th>
+
+                                <th class="amount">
+                                    {{ "{:,.2f}".format(total_payments) }}
+                                </th>
+
+                                <th class="amount">
+                                    {{ "{:,.2f}".format(closing_balance) }}
+                                </th>
+                            </tr>
+                        </tfoot>
+
+                    </table>
+
+                </div>
+
+            </section>
+
+        {% else %}
+
+            <section class="empty-card">
+                <h2>No Cash or Bank Ledger Accounts Found</h2>
+
+                <p>
+                    Add a Cash or Bank account to your Chart of Accounts
+                    before using the Cashbook.
+                </p>
+
+                <a href="{{ url_for('chart_of_accounts') }}"
+                   class="primary-button">
+                    View Chart of Accounts
+                </a>
+            </section>
+
+        {% endif %}
+
+    </div>
+
+</body>
+</html>

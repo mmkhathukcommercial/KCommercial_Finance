@@ -1,0 +1,126 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chart of Accounts | {{ company_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/chartOfAccounts.css') }}">
+</head>
+<body>
+
+    <div class="page-container">
+
+        <header class="page-header">
+            <div>
+                <p class="company-name">{{ company_name }}</p>
+                <h1>Chart of Accounts</h1>
+                <p class="subtitle">Manage the financial accounts for your business.</p>
+            </div>
+
+            <a href="{{ url_for('business_owner_dashboard') }}" class="back-button">
+                Back to Dashboard
+            </a>
+        </header>
+
+        <section class="summary">
+            <div>
+                <h2>Accounts</h2>
+                <p>View and manage your business account structure.</p>
+            </div>
+
+            <a href="{{ url_for('add_chart_account') }}" class="primary-button">
+                + Add Account
+            </a>
+        </section>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="messages">
+                    {% for category, message in messages %}
+                        <div class="message {{ category }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <form method="GET" action="{{ url_for('chart_of_accounts') }}" class="filter-form">
+
+            <input
+                type="text"
+                name="search"
+                placeholder="Search account code or name"
+                value="{{ search }}"
+            >
+
+            <select name="type">
+                <option value="">All Account Types</option>
+                <option value="Asset" {% if selected_type == 'Asset' %}selected{% endif %}>Assets</option>
+                <option value="Liability" {% if selected_type == 'Liability' %}selected{% endif %}>Liabilities</option>
+                <option value="Equity" {% if selected_type == 'Equity' %}selected{% endif %}>Equity</option>
+                <option value="Income" {% if selected_type == 'Income' %}selected{% endif %}>Income</option>
+                <option value="Expense" {% if selected_type == 'Expense' %}selected{% endif %}>Expenses</option>
+            </select>
+
+            <button type="submit" class="filter-button">Search</button>
+
+            <a href="{{ url_for('chart_of_accounts') }}" class="clear-button">Clear</a>
+
+        </form>
+
+        <section class="accounts-section">
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Account Code</th>
+                            <th>Account Name</th>
+                            <th>Account Type</th>
+                            <th>Subtype</th>
+                            <th>Account Category</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for account in accounts %}
+                            <tr>
+                                <td>{{ account.account_code }}</td>
+                                <td>{{ account.account_name }}</td>
+                                <td>{{ account.account_type }}</td>
+                                <td>{{ account.account_subtype or '-' }}</td>
+                                <td>
+                                    {% if account.is_system_account %}
+                                        System Account
+                                    {% else %}
+                                        Custom Account
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="status {{ account.account_status }}">
+                                        {{ account.account_status|capitalize }}
+                                    </span>
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr>
+                                <td colspan="6" class="empty-message">
+                                    No accounts were found.
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <p class="account-count">
+                Total accounts displayed: {{ accounts|length }}
+            </p>
+
+        </section>
+
+    </div>
+
+</body>
+</html>

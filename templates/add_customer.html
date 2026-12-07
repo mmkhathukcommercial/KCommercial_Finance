@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Add Customer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/addCustomer.css') }}">
+</head>
+<body>
+
+<div class="customers-container">
+
+    <div class="page-header">
+        <div>
+            <h1>Add Customer</h1>
+            <p>Register a new customer for {{ session.get('active_company_name', 'Business name') }}.</p>
+        </div>
+
+        <a href="{{ url_for('customers') }}" class="back-button">Back to Customers</a>
+    </div>
+
+    <form method="POST" action="{{ url_for('add_customer') }}">
+
+        <section class="customer-section">
+            <h2>Customer Information</h2>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="customer_code">Customer Code *</label>
+                    <input type="text" id="customer_code" name="customer_code" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="customer_type">Customer Type *</label>
+                    <select id="customer_type" name="customer_type" required>
+                        <option value="">Select customer type</option>
+                        <option value="individual">Individual</option>
+                        <option value="business">Business</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <section class="customer-section">
+            <h2>Individual Details</h2>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="first_name">First Name</label>
+                    <input type="text" id="first_name" name="first_name">
+                </div>
+
+                <div class="form-group">
+                    <label for="last_name">Last Name</label>
+                    <input type="text" id="last_name" name="last_name">
+                </div>
+
+                <div class="form-group">
+                    <label for="id_number">South African ID Number</label>
+                    <input type="text" id="id_number" name="id_number">
+                </div>
+            </div>
+        </section>
+
+        <section class="customer-section">
+            <h2>Business Details</h2>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="registered_name">Registered Business Name</label>
+                    <input type="text" id="registered_name" name="registered_name">
+                </div>
+
+                <div class="form-group">
+                    <label for="trading_name">Trading Name</label>
+                    <input type="text" id="trading_name" name="trading_name">
+                </div>
+
+                <div class="form-group">
+                    <label for="registration_number">Company Registration Number</label>
+                    <input type="text" id="registration_number" name="registration_number">
+                </div>
+
+                <div class="form-group">
+                    <label for="vat_number">VAT Number</label>
+                    <input type="text" id="vat_number" name="vat_number">
+                </div>
+
+                <div class="form-group">
+                    <label for="contact_person">Contact Person</label>
+                    <input type="text" id="contact_person" name="contact_person">
+                </div>
+            </div>
+        </section>
+
+        <section class="customer-section">
+            <h2>Contact Details</h2>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="email">Email Address</label>
+                    <input type="email" id="email" name="email">
+                </div>
+
+                <div class="form-group">
+                    <label for="phone_number">Phone Number</label>
+                    <input type="tel" id="phone_number" name="phone_number">
+                </div>
+
+                <div class="form-group">
+                    <label for="alternative_phone">Alternative Phone Number</label>
+                    <input type="tel" id="alternative_phone" name="alternative_phone">
+                </div>
+            </div>
+        </section>
+
+        <section class="customer-section">
+            <h2>Physical Address</h2>
+
+            <div class="form-grid">
+                <div class="form-group full-width">
+                    <label for="physical_address">Street Address</label>
+                    <input type="text" id="physical_address" name="physical_address">
+                </div>
+
+                <div class="form-group">
+                    <label for="physical_city">City</label>
+                    <input type="text" id="physical_city" name="physical_city">
+                </div>
+
+                <div class="form-group">
+                    <label for="physical_province">Province</label>
+                    <select id="physical_province" name="physical_province">
+                        <option value="">Select province</option>
+                        <option value="Eastern Cape">Eastern Cape</option>
+                        <option value="Free State">Free State</option>
+                        <option value="Gauteng">Gauteng</option>
+                        <option value="KwaZulu-Natal">KwaZulu-Natal</option>
+                        <option value="Limpopo">Limpopo</option>
+                        <option value="Mpumalanga">Mpumalanga</option>
+                        <option value="Northern Cape">Northern Cape</option>
+                        <option value="North West">North West</option>
+                        <option value="Western Cape">Western Cape</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="physical_postal_code">Postal Code</label>
+                    <input type="text" id="physical_postal_code" name="physical_postal_code">
+                </div>
+            </div>
+        </section>
+
+        <section class="customer-section">
+            <h2>Postal Address</h2>
+
+            <div class="form-grid">
+                <div class="form-group full-width">
+                    <label for="postal_address">Postal Address</label>
+                    <input type="text" id="postal_address" name="postal_address">
+                </div>
+
+                <div class="form-group">
+                    <label for="postal_city">City</label>
+                    <input type="text" id="postal_city" name="postal_city">
+                </div>
+
+                <div class="form-group">
+                    <label for="postal_province">Province</label>
+                    <select id="postal_province" name="postal_province">
+                        <option value="">Select province</option>
+                        <option value="Eastern Cape">Eastern Cape</option>
+                        <option value="Free State">Free State</option>
+                        <option value="Gauteng">Gauteng</option>
+                        <option value="KwaZulu-Natal">KwaZulu-Natal</option>
+                        <option value="Limpopo">Limpopo</option>
+                        <option value="Mpumalanga">Mpumalanga</option>
+                        <option value="Northern Cape">Northern Cape</option>
+                        <option value="North West">North West</option>
+                        <option value="Western Cape">Western Cape</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="postal_code">Postal Code</label>
+                    <input type="text" id="postal_code" name="postal_code">
+                </div>
+            </div>
+        </section>
+
+        <section class="customer-section">
+            <h2>Payment and Credit Details</h2>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="payment_term_id">Payment Terms</label>
+                    <select id="payment_term_id" name="payment_term_id">
+                        <option value="">Select payment terms</option>
+
+                        {% for term in payment_terms %}
+                            <option value="{{ term.payment_term_id }}">
+                                {{ term.term_name }} ({{ term.credit_days }} days)
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="credit_limit">Credit Limit (R)</label>
+                    <input type="number" id="credit_limit" name="credit_limit"
+                           min="0" step="0.01" value="0.00">
+                </div>
+            </div>
+        </section>
+
+        <section class="customer-section">
+            <h2>Additional Information</h2>
+
+            <div class="form-group">
+                <label for="notes">Notes</label>
+                <textarea id="notes" name="notes" rows="4"></textarea>
+            </div>
+        </section>
+
+        <div class="form-actions">
+            <a href="{{ url_for('customers') }}" class="cancel-button">Cancel</a>
+            <button type="submit" class="save-button">Save Customer</button>
+        </div>
+
+    </form>
+
+</div>
+
+</body>
+</html>

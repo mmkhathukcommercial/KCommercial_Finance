@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Customer Payment Allocation | {{ company_name }}</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/allocateCustomerPayment.css') }}">
+</head>
+
+<body>
+
+<div class="page-container">
+
+    <header class="page-header">
+
+        <div>
+            <p class="eyebrow">CUSTOMER MANAGEMENT</p>
+
+            <h1>Customer Payment Allocation</h1>
+
+            <p class="subtitle">
+                Allocate customer receipts against outstanding invoices.
+            </p>
+
+            <span class="company-name">{{ company_name }}</span>
+        </div>
+
+        <div class="header-buttons">
+
+            <a href="{{ url_for('view_customer', customer_id=customer.customer_id) }}"
+               class="btn btn-outline">
+                Back to Customer Details
+            </a>
+
+            <a href="{{ url_for('customers') }}"
+               class="btn btn-outline">
+                Back to Customers
+            </a>
+
+        </div>
+
+    </header>
+
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+
+                {% if category == 'success' %}
+                    <div class="success-message">{{ message }}</div>
+                {% elif category == 'error' %}
+                    <div class="error-message">{{ message }}</div>
+                {% endif %}
+
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+
+    <section class="customer-summary">
+
+        <div class="customer-summary-details">
+
+            <span class="summary-label">Customer</span>
+
+            <h2>
+                {% if customer.customer_type == 'individual' %}
+                    {{ customer.first_name }} {{ customer.last_name }}
+                {% else %}
+                    {{ customer.trading_name or customer.registered_name }}
+                {% endif %}
+            </h2>
+
+            <p>
+                Customer Code:
+                <strong>{{ customer.customer_code }}</strong>
+            </p>
+
+        </div>
+
+        <div class="summary-status">
+
+            <span class="status {{ customer.customer_status }}">
+                {{ customer.customer_status|title }}
+            </span>
+
+        </div>
+
+    </section>
+
+
+    <section class="allocation-panel">
+
+        <div class="panel-heading">
+
+            <div>
+                <h2>Outstanding Invoices</h2>
+
+                <p>
+                    Posted invoices with amounts still owed by the customer.
+                </p>
+            </div>
+
+            <span class="record-count">
+                {{ invoices|length }} Invoices
+            </span>
+
+        </div>
+
+
+        <div class="table-wrapper">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Invoice Number</th>
+                        <th>Invoice Date</th>
+                        <th>Due Date</th>
+                        <th>Reference</th>
+                        <th>Description</th>
+                        <th>Invoice Amount</th>
+                        <th>Allocated</th>
+                        <th>Outstanding</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% if invoices %}
+
+                        {% for invoice in invoices %}
+
+                            <tr>
+
+                                <td>
+                                    <strong>
+                                        {{ invoice.transaction_number }}
+                                    </strong>
+                                </td>
+
+                                <td>
+                                    {{ invoice.transaction_date.strftime('%d/%m/%Y') if invoice.transaction_date else '—' }}
+                                </td>
+
+                                <td>
+                                    {{ invoice.due_date.strftime('%d/%m/%Y') if invoice.due_date else '—' }}
+                                </td>
+
+                                <td>
+                                    {{ invoice.reference_number or '—' }}
+                                </td>
+
+                                <td>
+                                    {{ invoice.description or '—' }}
+                                </td>
+
+                                <td class="amount-cell">
+                                    R {{ "{:,.2f}".format(invoice.debit_amount|float) }}
+                                </td>
+
+                                <td class="amount-cell">
+                                    R {{ "{:,.2f}".format(invoice.allocated_amount|float) }}
+                                </td>
+
+                                <td class="amount-cell outstanding-cell">
+                                    R {{ "{:,.2f}".format(invoice.outstanding_amount|float) }}
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    {% else %}
+
+                        <tr>
+                            <td colspan="8" class="empty-state">
+
+                                <div class="empty-icon">▤</div>
+
+                                <strong>No Outstanding Invoices</strong>
+
+                                <p>
+                                    This customer has no posted invoices
+                                    available for payment allocation.
+                                </p>
+
+                            </td>
+                        </tr>
+
+                    {% endif %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </section>
+
+
+    <section class="allocation-panel">
+
+        <div class="panel-heading">
+
+            <div>
+                <h2>Available Customer Receipts</h2>
+
+                <p>
+                    Posted receipts that have not been fully allocated.
+                </p>
+            </div>
+
+            <span class="record-count">
+                {{ receipts|length }} Receipts
+            </span>
+
+        </div>
+
+
+        <div class="table-wrapper">
+
+            <table>
+
+                <thead>
+                    <tr>
+                        <th>Receipt Number</th>
+                        <th>Receipt Date</th>
+                        <th>Reference</th>
+                        <th>Description</th>
+                        <th>Receipt Amount</th>
+                        <th>Allocated</th>
+                        <th>Available</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% if receipts %}
+
+                        {% for receipt in receipts %}
+
+                            <tr>
+
+                                <td>
+                                    <strong>
+                                        {{ receipt.transaction_number }}
+                                    </strong>
+                                </td>
+
+                                <td>
+                                    {{ receipt.transaction_date.strftime('%d/%m/%Y') if receipt.transaction_date else '—' }}
+                                </td>
+
+                                <td>
+                                    {{ receipt.reference_number or '—' }}
+                                </td>
+
+                                <td>
+                                    {{ receipt.description or '—' }}
+                                </td>
+
+                                <td class="amount-cell">
+                                    R {{ "{:,.2f}".format(receipt.credit_amount|float) }}
+                                </td>
+
+                                <td class="amount-cell">
+                                    R {{ "{:,.2f}".format(receipt.allocated_amount|float) }}
+                                </td>
+
+                                <td class="amount-cell available-cell">
+                                    R {{ "{:,.2f}".format(receipt.available_amount|float) }}
+                                </td>
+
+                            </tr>
+
+                        {% endfor %}
+
+                    {% else %}
+
+                        <tr>
+                            <td colspan="7" class="empty-state">
+
+                                <div class="empty-icon">R</div>
+
+                                <strong>No Available Receipts</strong>
+
+                                <p>
+                                    This customer has no posted receipts
+                                    available for allocation.
+                                </p>
+
+                            </td>
+                        </tr>
+
+                    {% endif %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+    </section>
+
+
+    <section class="allocation-panel allocation-instructions">
+
+        <div class="panel-heading">
+
+            <div>
+                <h2>Allocate Payment</h2>
+
+                <p>
+                    Select a customer receipt and an invoice to allocate
+                    the receipt against the outstanding amount.
+                </p>
+            </div>
+
+        </div>
+
+
+        {% if invoices and receipts %}
+
+            <form method="POST"
+                  action="{{ url_for('allocate_customer_payment', customer_id=customer.customer_id) }}"
+                  class="allocation-form">
+
+                <div class="allocation-form-grid">
+
+                    <div class="form-group">
+
+                        <label for="payment_transaction_id">
+                            Customer Receipt
+                        </label>
+
+                        <select name="payment_transaction_id"
+                                id="payment_transaction_id"
+                                required>
+
+                            <option value="">
+                                Select a Receipt
+                            </option>
+
+                            {% for receipt in receipts %}
+
+                                {% if receipt.available_amount > 0 %}
+
+                                    <option value="{{ receipt.customer_transaction_id }}">
+
+                                        {{ receipt.transaction_number }}
+                                        -
+                                        {{ receipt.transaction_date.strftime('%d/%m/%Y') if receipt.transaction_date else '—' }}
+                                        -
+                                        Available R {{ "{:,.2f}".format(receipt.available_amount|float) }}
+
+                                    </option>
+
+                                {% endif %}
+
+                            {% endfor %}
+
+                        </select>
+
+                    </div>
+
+
+                    <div class="form-group">
+
+                        <label for="invoice_transaction_id">
+                            Outstanding Invoice
+                        </label>
+
+                        <select name="invoice_transaction_id"
+                                id="invoice_transaction_id"
+                                required>
+
+                            <option value="">
+                                Select an Invoice
+                            </option>
+
+                            {% for invoice in invoices %}
+
+                                {% if invoice.outstanding_amount > 0 %}
+
+                                    <option value="{{ invoice.customer_transaction_id }}">
+
+                                        {{ invoice.transaction_number }}
+                                        -
+                                        {{ invoice.transaction_date.strftime('%d/%m/%Y') if invoice.transaction_date else '—' }}
+                                        -
+                                        Outstanding R {{ "{:,.2f}".format(invoice.outstanding_amount|float) }}
+
+                                    </option>
+
+                                {% endif %}
+
+                            {% endfor %}
+
+                        </select>
+
+                    </div>
+
+
+                    <div class="form-group">
+
+                        <label for="allocated_amount">
+                            Allocation Amount (R)
+                        </label>
+
+                        <input type="number"
+                               name="allocated_amount"
+                               id="allocated_amount"
+                               min="0.01"
+                               step="0.01"
+                               placeholder="Enter allocation amount"
+                               required>
+
+                    </div>
+
+
+                    <div class="form-group">
+
+                        <label for="allocation_date">
+                            Allocation Date
+                        </label>
+
+                        <input type="date"
+                               name="allocation_date"
+                               id="allocation_date"
+                               value="{{ today }}"
+                               required>
+
+                    </div>
+
+                </div>
+
+
+                <div class="allocation-form-note">
+
+                    <strong>Important:</strong>
+
+                    The allocation amount cannot exceed the receipt's available
+                    balance or the invoice's outstanding amount.
+
+                </div>
+
+
+                <div class="allocation-form-actions">
+
+                    <button type="reset"
+                            class="btn btn-outline">
+                        Clear
+                    </button>
+
+                    <button type="submit"
+                            class="btn btn-allocation-submit">
+                        Allocate Payment
+                    </button>
+
+                </div>
+
+            </form>
+
+        {% else %}
+
+            <div class="allocation-placeholder">
+
+                <div class="placeholder-icon">⇄</div>
+
+                <h3>Allocation Not Available</h3>
+
+                <p>
+                    A posted receipt with an available balance and an
+                    outstanding invoice are required before a payment
+                    can be allocated.
+                </p>
+
+            </div>
+
+        {% endif %}
+
+    </section>
+
+
+    <footer class="page-footer">
+
+        <span>© 2026 {{ company_name }}. All rights reserved.</span>
+
+    </footer>
+
+</div>
+
+</body>
+</html>

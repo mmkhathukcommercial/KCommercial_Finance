@@ -47,23 +47,23 @@
 
         <nav class="sidebar-nav">
 
-            <a href="#" class="nav-link active">
+            <a href="{{ url_for('business_owner_dashboard') }}" class="nav-link active">
                 <span>▦</span> Dashboard
             </a>
 
             <div class="sidebar-label">FINANCIAL MANAGEMENT</div>
 
-            <a href="#" class="nav-link"><span>▤</span> Accounting</a>
-            <a href="#" class="nav-link"><span>▣</span> Chart of Accounts</a>
-            <a href="#" class="nav-link"><span>↔</span> General Ledger</a>
-            <a href="#" class="nav-link"><span>▧</span> Cashbook & Banking</a>
-            <a href="#" class="nav-link"><span>⇄</span> Bank Reconciliation</a>
-            <a href="#" class="nav-link"><span>◷</span> Journals</a>
+            <a href="{{ url_for('chart_of_accounts') }}" class="nav-link"><span>▤</span> Accounting</a>
+            <a href="{{ url_for('chart_of_accounts') }}" class="nav-link"><span>▣</span> Chart of Accounts</a>
+            <a href="{{ url_for('general_ledger') }}" class="nav-link"><span>↔</span> General Ledger</a>
+            <a href="{{ url_for('cashbook') }}" class="nav-link"><span>▧</span> Cashbook & Banking</a>
+            <a href="{{ url_for('bank_reconciliation') }}" class="nav-link"><span>⇄</span> Bank Reconciliation</a>
+            <a href="{{ url_for('journals') }}" class="nav-link"><span>◷</span> Journals</a>
 
             <div class="sidebar-label">SALES & PURCHASING</div>
 
-            <a href="#" class="nav-link"><span>▤</span> Customers & Debtors</a>
-            <a href="#" class="nav-link"><span>▧</span> Sales & Invoicing</a>
+            <a href="{{ url_for('customers') }}" class="nav-link"><span>▤</span> Customers & Debtors</a>
+            <a href="{{ url_for('create_sales_invoice') }}" class="nav-link"><span>▧</span> Sales & Invoicing</a>
             <a href="#" class="nav-link"><span>▤</span> Suppliers & Creditors</a>
             <a href="#" class="nav-link"><span>▧</span> Purchases</a>
             <a href="#" class="nav-link"><span>▦</span> Inventory & Stock</a>
@@ -326,9 +326,9 @@
                         Download Reports
                     </button>
 
-                    <button type="button" class="btn btn-primary">
+                    <a href="{{ url_for('cashbook') }}" class="btn btn-primary">
                         + New Transaction
-                    </button>
+                    </a>
                 </div>
 
             </div>
@@ -604,21 +604,21 @@
 
             <section class="module-grid">
 
-                <a href="#" class="module-card">
+                <a href="{{ url_for('chart_of_accounts') }}" class="module-card">
                     <div class="module-icon green">▤</div>
                     <h3>Accounting</h3>
                     <p>Manage your chart of accounts, general ledger and journals.</p>
                     <span>Open module →</span>
                 </a>
 
-                <a href="#" class="module-card">
+                <a href="{{ url_for('cashbook') }}" class="module-card">
                     <div class="module-icon blue">▧</div>
                     <h3>Cashbook & Banking</h3>
                     <p>Record receipts, payments and reconcile bank accounts.</p>
                     <span>Open module →</span>
                 </a>
 
-                <a href="#" class="module-card">
+                <a href="{{ url_for('create_sales_invoice') }}" class="module-card">
                     <div class="module-icon purple">▣</div>
                     <h3>Sales & Invoicing</h3>
                     <p>Create quotations, invoices, credit notes and receipts.</p>
@@ -701,7 +701,7 @@
                             <p>Latest posted journal entries</p>
                         </div>
 
-                        <a href="#">View all</a>
+                        <a href="{{ url_for('general_ledger') }}">View all</a>
                     </div>
 
                     <div class="table-wrapper">
@@ -781,14 +781,14 @@
                         </div>
                     </div>
 
-                    <a href="#">＋ Create Invoice</a>
-                    <a href="#">＋ Record Receipt</a>
-                    <a href="#">＋ Record Payment</a>
-                    <a href="#">＋ Add Customer</a>
+                    <a href="{{ url_for('create_sales_invoice') }}">＋ Create Invoice</a>
+                    <a href="{{ url_for('cashbook') }}">＋ Record Receipt</a>
+                    <a href="{{ url_for('cashbook') }}">＋ Record Payment</a>
+                    <a href="{{ url_for('add_customer') }}">＋ Add Customer</a>
                     <a href="#">＋ Add Supplier</a>
                     <a href="#">＋ Invite Employee</a>
                     <a href="#">＋ Process Payroll</a>
-                    <a href="#">＋ Create Journal</a>
+                    <a href="{{ url_for('create_journal') }}">＋ Create Journal</a>
 
                 </div>
 

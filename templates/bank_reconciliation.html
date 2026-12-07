@@ -1,0 +1,255 @@
+
+<!DOCTYPE html>
+<html lang="en-ZA">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Bank Reconciliation | Business name</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/bankReconciliation.css') }}">
+</head>
+
+<body>
+
+    <div class="page-container">
+
+        <div class="page-header">
+
+            <div>
+                <h1>Bank Reconciliation</h1>
+
+                <p class="subtitle">
+                    Reconcile your business bank statements with your accounting records.
+                </p>
+            </div>
+
+            <a href="{{ url_for('business_owner_dashboard') }}"
+               class="back-button">
+                Back to Dashboard
+            </a>
+
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="messages">
+                    {% for category, message in messages %}
+                        <div class="message {{ category }}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+
+        <section class="form-card">
+
+            <h2>Start New Reconciliation</h2>
+
+            <p class="section-description">
+                Select a linked bank account and enter the balances
+                from your bank statement.
+            </p>
+
+            {% if bank_accounts %}
+
+                <form method="POST"
+                      action="{{ url_for('bank_reconciliation') }}">
+
+                    <div class="form-grid">
+
+                        <div class="form-group full-width">
+                            <label for="bank_account_id">
+                                Business Bank Account
+                            </label>
+
+                            <select name="bank_account_id"
+                                    id="bank_account_id"
+                                    required>
+
+                                <option value="">Select bank account</option>
+
+                                {% for bank in bank_accounts %}
+
+                                    <option value="{{ bank.bank_account_id }}">
+                                        {{ bank.bank_name }} -
+                                        {{ bank.account_type|title }}
+                                        ({{ bank.account_number[-4:] }})
+                                    </option>
+
+                                {% endfor %}
+
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="statement_start_date">
+                                Statement Start Date
+                            </label>
+
+                            <input type="date"
+                                   name="statement_start_date"
+                                   id="statement_start_date"
+                                   required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="statement_end_date">
+                                Statement End Date
+                            </label>
+
+                            <input type="date"
+                                   name="statement_end_date"
+                                   id="statement_end_date"
+                                   required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="statement_opening_balance">
+                                Statement Opening Balance (R)
+                            </label>
+
+                            <input type="number"
+                                   name="statement_opening_balance"
+                                   id="statement_opening_balance"
+                                   step="0.01"
+                                   min="0"
+                                   placeholder="0.00"
+                                   required>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="statement_closing_balance">
+                                Statement Closing Balance (R)
+                            </label>
+
+                            <input type="number"
+                                   name="statement_closing_balance"
+                                   id="statement_closing_balance"
+                                   step="0.01"
+                                   min="0"
+                                   placeholder="0.00"
+                                   required>
+                        </div>
+
+                    </div>
+
+                    <button type="submit" class="primary-button">
+                        Create Reconciliation
+                    </button>
+
+                </form>
+
+            {% else %}
+
+                <div class="empty-message">
+                    <p>
+                        No linked active bank accounts are available.
+                    </p>
+
+                    <a href="{{ url_for('link_bank_ledger_accounts') }}">
+                        Link a Bank Account
+                    </a>
+                </div>
+
+            {% endif %}
+
+        </section>
+
+        <section class="reconciliation-section">
+
+            <div class="section-heading">
+                <h2>Reconciliation History</h2>
+
+                <p>
+                    View previously created bank reconciliations.
+                </p>
+            </div>
+
+            {% if reconciliations %}
+
+                <div class="table-container">
+
+                    <table>
+
+                        <thead>
+                            <tr>
+                                <th>Bank Account</th>
+                                <th>Statement Period</th>
+                                <th>Opening Balance</th>
+                                <th>Closing Balance</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            {% for item in reconciliations %}
+
+                                <tr>
+                                    <td>
+                                        <strong>{{ item.bank_name }}</strong>
+
+                                        <small>
+                                            Account ending
+                                            {{ item.account_number[-4:] }}
+                                        </small>
+                                    </td>
+
+                                    <td>
+                                        {{ item.statement_start_date }}
+                                        to
+                                        {{ item.statement_end_date }}
+                                    </td>
+
+                                    <td>
+                                        R {{ "%.2f"|format(item.statement_opening_balance) }}
+                                    </td>
+
+                                    <td>
+                                        R {{ "%.2f"|format(item.statement_closing_balance) }}
+                                    </td>
+
+                                    <td>
+                                        <span class="status {{ item.reconciliation_status }}">
+                                            {{ item.reconciliation_status|title }}
+                                        </span>
+                                    </td>
+
+                                    <td>
+                                        <a href="{{ url_for(
+                                            'view_bank_reconciliation',
+                                            reconciliation_id=item.reconciliation_id
+                                        ) }}"
+                                           class="view-button">
+                                            Open
+                                        </a>
+                                    </td>
+                                </tr>
+
+                            {% endfor %}
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            {% else %}
+
+                <div class="empty-message">
+                    No reconciliations have been created yet.
+                </div>
+
+            {% endif %}
+
+        </section>
+
+    </div>
+
+</body>
+</html>

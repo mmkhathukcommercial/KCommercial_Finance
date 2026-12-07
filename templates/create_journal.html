@@ -1,0 +1,174 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Create Journal | {{ company_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/journals.css') }}">
+</head>
+<body>
+
+    <main class="page-container">
+
+        <header class="page-header">
+            <div>
+                <h1>Create Journal</h1>
+                <p>{{ company_name }}</p>
+            </div>
+
+            <a href="{{ url_for('journals') }}" class="secondary-button">
+                Back to Journals
+            </a>
+        </header>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="flash-message {{ category }}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST" action="{{ url_for('create_journal') }}">
+
+            <section class="content-card">
+
+                <h2>Journal Information</h2>
+
+                <div class="form-grid">
+
+                    <div class="form-group">
+                        <label for="entry_date">Journal Date</label>
+                        <input
+                            type="date"
+                            id="entry_date"
+                            name="entry_date"
+                            value="{{ request.form.get('entry_date', '') }}"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="reference_number">Reference Number</label>
+                        <input
+                            type="text"
+                            id="reference_number"
+                            name="reference_number"
+                            maxlength="100"
+                            placeholder="Optional reference"
+                        >
+                    </div>
+
+                    <div class="form-group full-width">
+                        <label for="description">Journal Description</label>
+                        <textarea
+                            id="description"
+                            name="description"
+                            maxlength="255"
+                            rows="3"
+                            placeholder="Describe the reason for this journal"
+                        ></textarea>
+                    </div>
+
+                </div>
+
+            </section>
+
+            <section class="content-card">
+
+                <h2>Accounting Entries</h2>
+
+                <p class="section-description">
+                    Select an account and enter either a debit or credit amount
+                    for each line.
+                </p>
+
+                <div class="table-container">
+                    <table class="journal-entry-table">
+
+                        <thead>
+                            <tr>
+                                <th>Account</th>
+                                <th>Line Description</th>
+                                <th>Debit (R)</th>
+                                <th>Credit (R)</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            {% for number in range(6) %}
+                                <tr>
+                                    <td>
+                                        <select name="account_id[]">
+                                            <option value="">Select account</option>
+
+                                            {% for account in accounts %}
+                                                <option value="{{ account.account_id }}">
+                                                    {{ account.account_code }}
+                                                    - {{ account.account_name }}
+                                                </option>
+                                            {% endfor %}
+                                        </select>
+                                    </td>
+
+                                    <td>
+                                        <input
+                                            type="text"
+                                            name="line_description[]"
+                                            maxlength="255"
+                                            placeholder="Description"
+                                        >
+                                    </td>
+
+                                    <td>
+                                        <input
+                                            type="number"
+                                            name="debit[]"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                        >
+                                    </td>
+
+                                    <td>
+                                        <input
+                                            type="number"
+                                            name="credit[]"
+                                            min="0"
+                                            step="0.01"
+                                            placeholder="0.00"
+                                        >
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+
+                    </table>
+                </div>
+
+                <div class="journal-note">
+                    Each completed line must contain either a debit or a credit.
+                    The journal must balance before it can be posted.
+                </div>
+
+                <div class="form-actions">
+                    <a href="{{ url_for('journals') }}" class="secondary-button">
+                        Cancel
+                    </a>
+
+                    <button type="submit" class="primary-button">
+                        Save as Draft
+                    </button>
+                </div>
+
+            </section>
+
+        </form>
+
+    </main>
+
+</body>
+</html>

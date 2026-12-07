@@ -1,0 +1,271 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ journal.entry_number }} | Journals</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/journals.css') }}">
+</head>
+<body>
+
+    <main class="page-container">
+
+        <header class="page-header">
+            <div>
+                <h1>Journal Details</h1>
+                <p>{{ journal.entry_number }}</p>
+            </div>
+
+            <a href="{{ url_for('journals') }}" class="secondary-button">
+                Back to Journals
+            </a>
+        </header>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="flash-message {{ category }}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <section class="content-card">
+
+            <div class="section-heading">
+                <h2>Journal Information</h2>
+
+                <span class="status {% if reversal_journal %}reversed{% else %}{{ journal.entry_status }}{% endif %}">
+                    {% if reversal_journal %}
+                        Reversed
+                    {% else %}
+                        {{ journal.entry_status|capitalize }}
+                    {% endif %}
+                </span>
+            </div>
+
+            <div class="details-grid">
+
+                <div>
+                    <span>Journal Number</span>
+                    <strong>{{ journal.entry_number }}</strong>
+                </div>
+
+                <div>
+                    <span>Journal Date</span>
+                    <strong>{{ journal.entry_date.strftime('%d/%m/%Y') }}</strong>
+                </div>
+
+                <div>
+                    <span>Reference Number</span>
+                    <strong>{{ journal.reference_number or '-' }}</strong>
+                </div>
+
+                <div>
+                    <span>Description</span>
+                    <strong>{{ journal.description or '-' }}</strong>
+                </div>
+
+            </div>
+
+            {% if original_journal %}
+                <div class="reversal-information">
+                    <strong>This is a reversal journal.</strong>
+                    <p>
+                        Original Journal:
+                        <a href="{{ url_for(
+                            'view_journal',
+                            journal_entry_id=original_journal.journal_entry_id
+                        ) }}">
+                            {{ original_journal.entry_number }}
+                        </a>
+                    </p>
+                </div>
+            {% endif %}
+
+            {% if reversal_journal %}
+                <div class="reversal-information">
+                    <strong>This journal has been reversed.</strong>
+                    <p>
+                        Reversal Journal:
+                        <a href="{{ url_for(
+                            'view_journal',
+                            journal_entry_id=reversal_journal.journal_entry_id
+                        ) }}">
+                            {{ reversal_journal.entry_number }}
+                        </a>
+                    </p>
+                    <p>
+                        Reversal Date:
+                        {{ reversal_journal.entry_date.strftime('%d/%m/%Y') }}
+                    </p>
+                    <p>
+                        Reason:
+                        {{ reversal_journal.description or '-' }}
+                    </p>
+                </div>
+            {% endif %}
+
+        </section>
+
+        <section class="content-card">
+
+            <h2>Accounting Entries</h2>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Account Code</th>
+                            <th>Account Name</th>
+                            <th>Account Type</th>
+                            <th>Line Description</th>
+                            <th>Debit</th>
+                            <th>Credit</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for line in journal_lines %}
+                            <tr>
+                                <td>{{ line.account_code }}</td>
+                                <td>{{ line.account_name }}</td>
+                                <td>{{ line.account_type }}</td>
+                                <td>{{ line.line_description or '-' }}</td>
+                                <td>
+                                    R {{ "%.2f"|format(line.debit or 0) }}
+                                </td>
+                                <td>
+                                    R {{ "%.2f"|format(line.credit or 0) }}
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr>
+                                <td colspan="6" class="empty-message">
+                                    No accounting lines found.
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+
+                    <tfoot>
+                        <tr>
+                            <th colspan="4">Totals</th>
+                            <th>R {{ "%.2f"|format(total_debit) }}</th>
+                            <th>R {{ "%.2f"|format(total_credit) }}</th>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+
+            <div class="journal-balance">
+                <span>Difference</span>
+                <strong>
+                    R {{ "%.2f"|format(total_debit - total_credit) }}
+                </strong>
+            </div>
+
+            {% if journal.entry_status == 'draft' %}
+                <div class="form-actions">
+
+                    <a
+                        href="{{ url_for(
+                            'edit_journal',
+                            journal_entry_id=journal.journal_entry_id
+                        ) }}"
+                        class="primary-button"
+                    >
+                        Edit Draft
+                    </a>
+
+                    <form
+                        method="POST"
+                        action="{{ url_for(
+                            'post_journal',
+                            journal_entry_id=journal.journal_entry_id
+                        ) }}"
+                        class="post-form"
+                    >
+                        <button type="submit" class="primary-button">
+                            Post Journal
+                        </button>
+                    </form>
+
+                </div>
+            {% endif %}
+
+            {% if journal.entry_status == 'posted'
+                  and not reversal_journal
+                  and not original_journal %}
+
+                <div class="reversal-section">
+
+                    <h2>Reverse Journal</h2>
+
+                    <p>
+                        Reversing this journal will create a new posted
+                        journal with the debit and credit entries swapped.
+                        The original journal will remain in the records.
+                    </p>
+
+                    <form
+                        method="POST"
+                        action="{{ url_for(
+                            'reverse_journal',
+                            journal_entry_id=journal.journal_entry_id
+                        ) }}"
+                    >
+
+                        <div class="form-grid">
+
+                            <div class="form-group">
+                                <label for="reversal_date">
+                                    Reversal Date
+                                </label>
+
+                                <input
+                                    type="date"
+                                    id="reversal_date"
+                                    name="reversal_date"
+                                    value="{{ today }}"
+                                    required
+                                >
+                            </div>
+
+                            <div class="form-group">
+                                <label for="reversal_reason">
+                                    Reason for Reversal
+                                </label>
+
+                                <input
+                                    type="text"
+                                    id="reversal_reason"
+                                    name="reversal_reason"
+                                    maxlength="150"
+                                    placeholder="Enter the reason for reversing this journal"
+                                    required
+                                >
+                            </div>
+
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="danger-button">
+                                Reverse Journal
+                            </button>
+                        </div>
+
+                    </form>
+
+                </div>
+
+            {% endif %}
+
+        </section>
+
+    </main>
+
+</body>
+</html>

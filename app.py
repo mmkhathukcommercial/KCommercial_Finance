@@ -3,19 +3,16 @@ from mysql.connector import Error
 from db import get_db_connection
 from dotenv import load_dotenv
 from werkzeug.security import generate_password_hash, check_password_hash
-from functools import wraps
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import os
 import re
 import calendar
 
-# Load database environment variables
+
 load_dotenv()
 
-# Create Flask Application
 app = Flask(__name__)
-
-from datetime import timedelta
 
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(minutes=15)
 app.config['SESSION_REFRESH_EACH_REQUEST'] = True
@@ -44,6 +41,7 @@ def get_role_id(cursor, role_name):
         "SELECT role_id FROM roles WHERE role_name = %s",
         (role_name,)
     )
+
     role = cursor.fetchone()
 
     if not role:
@@ -55,7 +53,6 @@ def get_role_id(cursor, role_name):
 # <User Validation>
 
 def check_existing_user(cursor, email, identity_number):
-
     cursor.execute(
         """
         SELECT email, identity_number
@@ -68,7 +65,6 @@ def check_existing_user(cursor, email, identity_number):
     existing_user = cursor.fetchone()
 
     if existing_user:
-
         if existing_user[0] == email:
             return 'This email address is already registered.'
 
@@ -78,12 +74,769 @@ def check_existing_user(cursor, email, identity_number):
     return None
 
 
+# <Director and Owner Form Validation>
+
+def get_company_people_from_form():
+
+    directors = []
+    owners = []
+
+    director_names = request.form.getlist('director_name[]')
+    director_ids = request.form.getlist('director_id[]')
+    director_positions = request.form.getlist('director_position[]')
+    director_emails = request.form.getlist('director_email[]')
+    director_phones = request.form.getlist('director_phone[]')
+
+    owner_names = request.form.getlist('owner_name[]')
+    owner_ids = request.form.getlist('owner_id[]')
+    ownership_percentages = request.form.getlist('ownership_percentage[]')
+    owner_emails = request.form.getlist('owner_email[]')
+    owner_phones = request.form.getlist('owner_phone[]')
+
+    director_count = max(
+        len(director_names),
+        len(director_ids),
+        len(director_positions),
+        len(director_emails),
+        len(director_phones)
+    )
+
+    for index in range(director_count):
+
+        name = director_names[index].strip() if index < len(director_names) else ''
+        identity_number = director_ids[index].strip() if index < len(director_ids) else ''
+        position = director_positions[index].strip() if index < len(director_positions) else ''
+        email = director_emails[index].strip().lower() if index < len(director_emails) else ''
+        phone = director_phones[index].strip() if index < len(director_phones) else ''
+
+        if not any([name, identity_number, position, email, phone]):
+            continue
+
+        if not name:
+            return None, None, 'Enter the name for every director added.'
+
+        if email and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+            return None, None, 'Enter a valid email address for each director.'
+
+        if phone and not re.fullmatch(r'\d{10}', phone):
+            return None, None, 'Enter a valid 10-digit phone number for each director.'
+
+        directors.append((
+            name,
+            identity_number or None,
+            position or None,
+            email or None,
+            phone or None
+        ))
+
+    owner_count = max(
+        len(owner_names),
+        len(owner_ids),
+        len(ownership_percentages),
+        len(owner_emails),
+        len(owner_phones)
+    )
+
+    total_ownership = Decimal('0.00')
+
+    for index in range(owner_count):
+
+        name = owner_names[index].strip() if index < len(owner_names) else ''
+        identity_number = owner_ids[index].strip() if index < len(owner_ids) else ''
+        percentage_text = ownership_percentages[index].strip() if index < len(ownership_percentages) else ''
+        email = owner_emails[index].strip().lower() if index < len(owner_emails) else ''
+        phone = owner_phones[index].strip() if index < len(owner_phones) else ''
+
+        if not any([name, identity_number, percentage_text, email, phone]):
+            continue
+
+        if not name:
+            return None, None, 'Enter the name for every owner or shareholder added.'
+
+        if not percentage_text:
+            return None, None, 'Enter the ownership percentage for every owner or shareholder.'
+
+        try:
+            percentage = Decimal(percentage_text)
+
+            if not percentage.is_finite():
+                raise InvalidOperation
+
+            if percentage <= 0 or percentage > 100:
+                return None, None, 'Each ownership percentage must be greater than 0 and no more than 100.'
+
+            if percentage.as_tuple().exponent < -2:
+                return None, None, 'Ownership percentages can have a maximum of two decimal places.'
+
+        except (InvalidOperation, ValueError):
+            return None, None, 'Enter a valid ownership percentage.'
+
+        if email and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
+            return None, None, 'Enter a valid email address for each owner or shareholder.'
+
+        if phone and not re.fullmatch(r'\d{10}', phone):
+            return None, None, 'Enter a valid 10-digit phone number for each owner or shareholder.'
+
+        total_ownership += percentage
+
+        owners.append((
+            name,
+            identity_number or None,
+            percentage,
+            email or None,
+            phone or None
+        ))
+
+    if total_ownership > Decimal('100.00'):
+        return None, None, 'The combined ownership percentage cannot exceed 100%.'
+
+    return directors, owners, None
+
+
+# <Save Directors and Owners>
+
+def save_company_people(cursor, company_id, directors, owners):
+
+    if directors:
+        director_values = [
+            (company_id, name, identity_number, position, email, phone)
+            for name, identity_number, position, email, phone in directors
+        ]
+
+        cursor.executemany(
+            """
+            INSERT INTO company_directors (
+                company_id, director_name, director_id_number,
+                director_position, director_email, director_phone
+            )
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            director_values
+        )
+
+    if owners:
+        owner_values = [
+            (company_id, name, identity_number, percentage, email, phone)
+            for name, identity_number, percentage, email, phone in owners
+        ]
+
+        cursor.executemany(
+            """
+            INSERT INTO company_owners (
+                company_id, owner_name, owner_id_number,
+                ownership_percentage, owner_email, owner_phone
+            )
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            owner_values
+        )
+
+
+# <Configuration Value Validation>
+
+def parse_optional_decimal(
+    value,
+    field_name,
+    minimum=Decimal('0'),
+    maximum=None
+):
+
+    value = (value or '').strip()
+
+    if value == '':
+        return None, None
+
+    try:
+        number = Decimal(value)
+
+        if not number.is_finite():
+            raise InvalidOperation
+
+        if number < minimum:
+            return None, f'{field_name} cannot be less than {minimum}.'
+
+        if maximum is not None and number > maximum:
+            return None, f'{field_name} cannot be greater than {maximum}.'
+
+        return number, None
+
+    except (InvalidOperation, ValueError):
+        return None, f'Enter a valid value for {field_name}.'
+
+
+def parse_optional_integer(value, field_name, maximum=None):
+
+    value = (value or '').strip()
+
+    if value == '':
+        return None, None
+
+    try:
+        number = int(value)
+
+        if number < 0:
+            raise ValueError
+
+        if maximum is not None and number > maximum:
+            raise ValueError
+
+        return number, None
+
+    except ValueError:
+        return None, f'Enter a valid value for {field_name}.'
+
+
+def parse_optional_date(value, field_name):
+
+    value = (value or '').strip()
+
+    if value == '':
+        return None, None
+
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').date(), None
+
+    except ValueError:
+        return None, f'Enter a valid date for {field_name}.'
+
+
+# <Configuration Form Validation>
+
+def get_company_configuration_from_form():
+
+    configuration = {
+        'payment_terms': [],
+        'financing': [],
+        'bank_accounts': [],
+        'vat': {},
+        'payroll': {}
+    }
+
+    # <Customer and Supplier Payment Terms>
+
+    for party_type in ('customer', 'supplier'):
+
+        credit_text = request.form.get(
+            f'{party_type}_credit_days', ''
+        ).strip()
+
+        discount_percent_text = request.form.get(
+            f'{party_type}_discount_percent', ''
+        ).strip()
+
+        discount_days_text = request.form.get(
+            f'{party_type}_discount_days', ''
+        ).strip()
+
+        description = request.form.get(
+            f'{party_type}_payment_description', ''
+        ).strip() or None
+
+        credit_days, error = parse_optional_integer(
+            credit_text, f'{party_type} credit days'
+        )
+
+        if error:
+            return None, error
+
+        if credit_days is None:
+            return None, f'Enter the {party_type} credit days.'
+
+        discount_percent, error = parse_optional_decimal(
+            discount_percent_text,
+            f'{party_type} early payment discount',
+            Decimal('0'),
+            Decimal('100')
+        )
+
+        if error:
+            return None, error
+
+        discount_days, error = parse_optional_integer(
+            discount_days_text,
+            f'{party_type} early payment discount days'
+        )
+
+        if error:
+            return None, error
+
+        if discount_percent is not None and discount_days is None:
+            return None, f'Enter the number of discount days for {party_type} terms.'
+
+        if discount_days is not None and discount_percent is None:
+            return None, f'Enter the discount percentage for {party_type} terms.'
+
+        if discount_days is not None and discount_days > credit_days:
+            return None, f'{party_type.capitalize()} discount days cannot exceed the credit days.'
+
+        configuration['payment_terms'].append({
+            'party_type': party_type,
+            'term_name': (
+                'Default Customer Terms'
+                if party_type == 'customer'
+                else 'Default Supplier Terms'
+            ),
+            'credit_days': credit_days,
+            'discount_percent': discount_percent,
+            'discount_days': discount_days,
+            'description': description
+        })
+
+    # <VAT Settings>
+
+    vat_registered = request.form.get(
+        'vat_registered', ''
+    ).strip()
+
+    vat_number = request.form.get(
+        'vat_number', ''
+    ).strip() or None
+
+    vat_method = request.form.get(
+        'vat_method', ''
+    ).strip() or None
+
+    vat_period_frequency = request.form.get(
+        'vat_period_frequency', ''
+    ).strip() or None
+
+    if vat_registered not in {'Yes', 'No'}:
+        return None, 'Select a valid VAT registration option.'
+
+    if vat_registered == 'Yes':
+
+        if not vat_number:
+            return None, 'Enter the VAT number for the VAT-registered business.'
+
+        if vat_method not in {'invoice_basis', 'payments_basis'}:
+            return None, 'Select a valid VAT accounting method.'
+
+        if vat_period_frequency not in {
+            'monthly', 'bi_monthly', 'six_monthly'
+        }:
+            return None, 'Select a valid VAT period frequency.'
+
+    else:
+        vat_number = None
+        vat_method = None
+        vat_period_frequency = None
+
+    configuration['vat'] = {
+        'vat_registered': vat_registered,
+        'vat_number': vat_number,
+        'vat_method': vat_method,
+        'vat_period_frequency': vat_period_frequency
+    }
+
+    # <Payroll Settings>
+
+    payroll_required = request.form.get(
+        'payroll_required', ''
+    ).strip()
+
+    payroll_frequency = request.form.get(
+        'payroll_frequency', ''
+    ).strip() or None
+
+    if payroll_required not in {'Yes', 'No'}:
+        return None, 'Select a valid payroll option.'
+
+    if payroll_required == 'Yes':
+
+        if payroll_frequency not in {
+            'weekly', 'fortnightly', 'monthly'
+        }:
+            return None, 'Select a valid payroll frequency.'
+
+    else:
+        payroll_frequency = None
+
+    configuration['payroll'] = {
+        'payroll_required': payroll_required,
+        'payroll_frequency': payroll_frequency
+    }
+
+    # <Financing Arrangements>
+
+    financing_fields = {
+        'financing_type': request.form.getlist('financing_type[]'),
+        'lender_name': request.form.getlist('lender_name[]'),
+        'agreement_reference': request.form.getlist('agreement_reference[]'),
+        'original_amount': request.form.getlist('original_amount[]'),
+        'outstanding_amount': request.form.getlist('outstanding_amount[]'),
+        'interest_rate': request.form.getlist('interest_rate[]'),
+        'monthly_installment': request.form.getlist('monthly_installment[]'),
+        'start_date': request.form.getlist('financing_start_date[]'),
+        'end_date': request.form.getlist('financing_end_date[]'),
+        'repayment_frequency': request.form.getlist('repayment_frequency[]'),
+        'security_description': request.form.getlist('security_description[]'),
+        'notes': request.form.getlist('financing_notes[]')
+    }
+
+    financing_count = max(
+        (len(values) for values in financing_fields.values()),
+        default=0
+    )
+
+    allowed_financing_types = {
+        'business_loan', 'overdraft', 'asset_finance',
+        'vehicle_finance', 'mortgage', 'other'
+    }
+
+    allowed_repayment_frequencies = {
+        'weekly', 'fortnightly', 'monthly', 'quarterly', 'other'
+    }
+
+    for index in range(financing_count):
+
+        row = {
+            field: values[index].strip() if index < len(values) else ''
+            for field, values in financing_fields.items()
+        }
+
+        if not any(row.values()):
+            continue
+
+        if row['financing_type'] not in allowed_financing_types:
+            return None, 'Select a valid financing type for every financing arrangement.'
+
+        if not row['lender_name']:
+            return None, 'Enter the lender name for every financing arrangement.'
+
+        if not row['original_amount']:
+            return None, 'Enter the original amount for every financing arrangement.'
+
+        original_amount, error = parse_optional_decimal(
+            row['original_amount'],
+            'financing original amount',
+            Decimal('0')
+        )
+
+        if error or original_amount is None or original_amount <= 0:
+            return None, error or 'The original financing amount must be greater than zero.'
+
+        outstanding_amount, error = parse_optional_decimal(
+            row['outstanding_amount'],
+            'financing outstanding amount'
+        )
+
+        if error:
+            return None, error
+
+        if (
+            outstanding_amount is not None
+            and outstanding_amount > original_amount
+        ):
+            return None, 'The outstanding financing amount cannot exceed the original amount.'
+
+        interest_rate, error = parse_optional_decimal(
+            row['interest_rate'],
+            'financing interest rate',
+            Decimal('0'),
+            Decimal('100')
+        )
+
+        if error:
+            return None, error
+
+        monthly_installment, error = parse_optional_decimal(
+            row['monthly_installment'],
+            'financing monthly instalment'
+        )
+
+        if error:
+            return None, error
+
+        start_date, error = parse_optional_date(
+            row['start_date'], 'financing start date'
+        )
+
+        if error:
+            return None, error
+
+        end_date, error = parse_optional_date(
+            row['end_date'], 'financing end date'
+        )
+
+        if error:
+            return None, error
+
+        if start_date and end_date and end_date < start_date:
+            return None, 'A financing end date cannot be earlier than its start date.'
+
+        repayment_frequency = row['repayment_frequency'] or None
+
+        if (
+            repayment_frequency
+            and repayment_frequency not in allowed_repayment_frequencies
+        ):
+            return None, 'Select a valid financing repayment frequency.'
+
+        configuration['financing'].append({
+            'financing_type': row['financing_type'],
+            'lender_name': row['lender_name'],
+            'agreement_reference': row['agreement_reference'] or None,
+            'original_amount': original_amount,
+            'outstanding_amount': outstanding_amount,
+            'interest_rate': interest_rate,
+            'monthly_installment': monthly_installment,
+            'start_date': start_date,
+            'end_date': end_date,
+            'repayment_frequency': repayment_frequency,
+            'security_description': row['security_description'] or None,
+            'notes': row['notes'] or None
+        })
+
+    # <Bank Accounts>
+
+    bank_fields = {
+        'bank_name': request.form.getlist('bank_name[]'),
+        'account_holder': request.form.getlist('account_holder[]'),
+        'account_number': request.form.getlist('account_number[]'),
+        'account_type': request.form.getlist('bank_account_type[]'),
+        'branch_code': request.form.getlist('branch_code[]'),
+        'swift_code': request.form.getlist('swift_code[]'),
+        'currency_code': request.form.getlist('currency_code[]')
+    }
+
+    bank_count = max(
+        (len(values) for values in bank_fields.values()),
+        default=0
+    )
+
+    allowed_bank_types = {
+        'current', 'savings', 'transmission', 'credit_card', 'other'
+    }
+
+    allowed_currencies = {'ZAR', 'USD', 'EUR', 'GBP'}
+
+    default_indexes = set()
+
+    for index in range(bank_count):
+        if request.form.get(f'bank_is_default_{index}') == '1':
+            default_indexes.add(index)
+
+    if len(default_indexes) > 1:
+        return None, 'Only one bank account can be selected as the default.'
+
+    for index in range(bank_count):
+
+        row = {
+            field: values[index].strip() if index < len(values) else ''
+            for field, values in bank_fields.items()
+        }
+
+        if not any(row.values()):
+            continue
+
+        if not row['bank_name']:
+            return None, 'Enter the bank name for every bank account.'
+
+        if not row['account_holder']:
+            return None, 'Enter the account holder for every bank account.'
+
+        if not row['account_number']:
+            return None, 'Enter the account number for every bank account.'
+
+        if row['account_type'] not in allowed_bank_types:
+            return None, 'Select a valid bank account type.'
+
+        currency_code = (row['currency_code'] or 'ZAR').upper()
+
+        if currency_code not in allowed_currencies:
+            return None, 'Select a valid bank account currency.'
+
+        configuration['bank_accounts'].append({
+            'bank_name': row['bank_name'],
+            'account_holder': row['account_holder'],
+            'account_number': row['account_number'],
+            'account_type': row['account_type'],
+            'branch_code': row['branch_code'] or None,
+            'swift_code': row['swift_code'] or None,
+            'currency_code': currency_code,
+            'is_default': index in default_indexes
+        })
+
+    if default_indexes:
+        for index in default_indexes:
+            if index >= bank_count:
+                return None, 'A selected default bank account does not exist.'
+
+            if not any(
+                bank_fields[field][index].strip()
+                for field in bank_fields
+                if index < len(bank_fields[field])
+            ):
+                return None, 'The selected default bank account is empty.'
+
+    return configuration, None
+
+
+# <Save Company Configuration>
+
+def save_company_configuration(cursor, company_id, configuration):
+
+    # <Save Customer and Supplier Payment Terms>
+
+    for term in configuration['payment_terms']:
+
+        cursor.execute(
+            """
+            INSERT INTO company_payment_terms (
+                company_id,
+                party_type,
+                term_name,
+                credit_days,
+                early_payment_discount_percent,
+                early_payment_discount_days,
+                description,
+                is_default,
+                term_status
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                company_id,
+                term['party_type'],
+                term['term_name'],
+                term['credit_days'],
+                term['discount_percent'],
+                term['discount_days'],
+                term['description'],
+                1,
+                'active'
+            )
+        )
+
+    # <Save Financing Arrangements>
+
+    for financing in configuration['financing']:
+
+        cursor.execute(
+            """
+            INSERT INTO company_financing (
+                company_id,
+                financing_type,
+                lender_name,
+                agreement_reference,
+                original_amount,
+                outstanding_amount,
+                interest_rate,
+                monthly_installment,
+                start_date,
+                end_date,
+                repayment_frequency,
+                security_description,
+                financing_status,
+                notes
+            )
+            VALUES (
+                %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s
+            )
+            """,
+            (
+                company_id,
+                financing['financing_type'],
+                financing['lender_name'],
+                financing['agreement_reference'],
+                financing['original_amount'],
+                financing['outstanding_amount'],
+                financing['interest_rate'],
+                financing['monthly_installment'],
+                financing['start_date'],
+                financing['end_date'],
+                financing['repayment_frequency'],
+                financing['security_description'],
+                'active',
+                financing['notes']
+            )
+        )
+
+    # <Save Bank Accounts>
+
+    for bank in configuration['bank_accounts']:
+
+        cursor.execute(
+            """
+            INSERT INTO company_bank_accounts (
+                company_id,
+                bank_name,
+                account_holder,
+                account_number,
+                account_type,
+                branch_code,
+                swift_code,
+                currency_code,
+                is_default,
+                account_status
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                company_id,
+                bank['bank_name'],
+                bank['account_holder'],
+                bank['account_number'],
+                bank['account_type'],
+                bank['branch_code'],
+                bank['swift_code'],
+                bank['currency_code'],
+                1 if bank['is_default'] else 0,
+                'active'
+            )
+        )
+
+    # <Save VAT Settings>
+
+    vat = configuration['vat']
+
+    cursor.execute(
+        """
+        INSERT INTO company_vat_settings (
+            company_id,
+            vat_registered,
+            vat_number,
+            vat_method,
+            vat_period_frequency
+        )
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        (
+            company_id,
+            vat['vat_registered'],
+            vat['vat_number'],
+            vat['vat_method'],
+            vat['vat_period_frequency']
+        )
+    )
+
+    # <Save Payroll Settings>
+
+    payroll = configuration['payroll']
+
+    cursor.execute(
+        """
+        INSERT INTO company_payroll_settings (
+            company_id,
+            payroll_required,
+            payroll_frequency
+        )
+        VALUES (%s, %s, %s)
+        """,
+        (
+            company_id,
+            payroll['payroll_required'],
+            payroll['payroll_frequency']
+        )
+    )
+
+
 # <Default Chart of Accounts>
 
 def create_default_chart_of_accounts(cursor, company_id):
 
     default_accounts = [
-        # Assets
         ('1000', 'Cash', 'Asset', 'Current Asset'),
         ('1010', 'Bank', 'Asset', 'Current Asset'),
         ('1100', 'Accounts Receivable', 'Asset', 'Current Asset'),
@@ -91,26 +844,18 @@ def create_default_chart_of_accounts(cursor, company_id):
         ('1300', 'VAT Input', 'Asset', 'Current Asset'),
         ('1500', 'Equipment', 'Asset', 'Non-current Asset'),
         ('1510', 'Accumulated Depreciation', 'Asset', 'Contra Asset'),
-
-        # Liabilities
         ('2000', 'Accounts Payable', 'Liability', 'Current Liability'),
         ('2100', 'VAT Output', 'Liability', 'Current Liability'),
         ('2200', 'PAYE Payable', 'Liability', 'Current Liability'),
         ('2300', 'UIF Payable', 'Liability', 'Current Liability'),
         ('2400', 'SDL Payable', 'Liability', 'Current Liability'),
         ('2500', 'Loans Payable', 'Liability', 'Long-term Liability'),
-
-        # Equity
         ('3000', "Owner's Capital", 'Equity', 'Capital'),
         ('3100', "Owner's Drawings", 'Equity', 'Drawings'),
         ('3200', 'Retained Earnings', 'Equity', 'Retained Earnings'),
-
-        # Income
         ('4000', 'Sales Revenue', 'Income', 'Operating Income'),
         ('4100', 'Service Revenue', 'Income', 'Operating Income'),
         ('4200', 'Other Income', 'Income', 'Other Income'),
-
-        # Expenses
         ('5000', 'Cost of Sales', 'Expense', 'Direct Expense'),
         ('5100', 'Salaries and Wages', 'Expense', 'Operating Expense'),
         ('5200', 'Rent Expense', 'Expense', 'Operating Expense'),
@@ -123,7 +868,8 @@ def create_default_chart_of_accounts(cursor, company_id):
         ('5900', 'Depreciation Expense', 'Expense', 'Operating Expense')
     ]
 
-    query = """
+    cursor.executemany(
+        """
         INSERT IGNORE INTO accounts (
             company_id,
             account_code,
@@ -133,21 +879,12 @@ def create_default_chart_of_accounts(cursor, company_id):
             is_system_account
         )
         VALUES (%s, %s, %s, %s, %s, %s)
-    """
-
-    account_values = [
-        (
-            company_id,
-            code,
-            name,
-            account_type,
-            subtype,
-            True
-        )
-        for code, name, account_type, subtype in default_accounts
-    ]
-
-    cursor.executemany(query, account_values)
+        """,
+        [
+            (company_id, code, name, account_type, subtype, True)
+            for code, name, account_type, subtype in default_accounts
+        ]
+    )
 
 
 # <Available Public Account Types>
@@ -201,14 +938,18 @@ def login():
 
     if request.method == 'POST':
 
-        email = request.form.get('email', '').strip()
+        email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
 
-        connection = get_db_connection()
-        cursor = connection.cursor(dictionary=True)
+        connection = None
+        cursor = None
 
         try:
-            cursor.execute("""
+            connection = get_db_connection()
+            cursor = connection.cursor(dictionary=True)
+
+            cursor.execute(
+                """
                 SELECT
                     users.user_id,
                     users.first_name,
@@ -223,17 +964,19 @@ def login():
                     ON user_roles.role_id = roles.role_id
                 WHERE users.email = %s
                 AND users.account_status = 'active'
-            """, (email,))
+                """,
+                (email,)
+            )
 
-            user = cursor.fetchall()
+            user_accounts = cursor.fetchall()
 
-            if not user:
+            if not user_accounts:
                 flash("Invalid email or password.", "error")
                 return redirect(url_for('login'))
 
             valid_user = None
 
-            for account in user:
+            for account in user_accounts:
                 if check_password_hash(account['password_hash'], password):
                     valid_user = account
                     break
@@ -241,6 +984,8 @@ def login():
             if not valid_user:
                 flash("Invalid email or password.", "error")
                 return redirect(url_for('login'))
+
+            session.clear()
 
             session['user_id'] = valid_user['user_id']
             session['first_name'] = valid_user['first_name']
@@ -267,9 +1012,17 @@ def login():
                 flash("Your account role is not recognised.", "error")
                 return redirect(url_for('login'))
 
+        except Error as e:
+            print('Login database error:', e)
+            flash('Unable to log in at the moment. Please try again.', 'error')
+            return redirect(url_for('login'))
+
         finally:
-            cursor.close()
-            connection.close()
+            if cursor:
+                cursor.close()
+
+            if connection and connection.is_connected():
+                connection.close()
 
     return render_template('login.html')
 
@@ -278,11 +1031,8 @@ def login():
 
 @app.route('/logout')
 def logout():
-
     session.clear()
-
     flash("You have successfully logged out.", "login_success")
-
     return redirect(url_for('login'))
 
 
@@ -305,12 +1055,17 @@ def businessOwner_register():
 
             trading_name = request.form.get('trading_name', '').strip()
             registered_name = request.form.get('registered_name', '').strip()
+
             registration_number = request.form.get(
                 'registration_number', ''
             ).strip() or None
 
             business_type = request.form.get('business_type', '').strip()
             industry = request.form.get('industry', '').strip()
+
+            nature_of_business = request.form.get(
+                'nature_of_business', ''
+            ).strip() or None
 
             business_email = request.form.get(
                 'business_email', ''
@@ -359,6 +1114,7 @@ def businessOwner_register():
 
             employees = request.form.get('employees', '').strip()
             start_date = request.form.get('start_date', '').strip()
+
             financial_year = request.form.get(
                 'financial_year', ''
             ).strip()
@@ -372,6 +1128,18 @@ def businessOwner_register():
 
             terms = request.form.get('terms')
             privacy = request.form.get('privacy')
+
+            directors, owners, people_error = get_company_people_from_form()
+
+            if people_error:
+                flash(people_error, 'error')
+                return render_template('businessOwner_register.html')
+
+            configuration, configuration_error = get_company_configuration_from_form()
+
+            if configuration_error:
+                flash(configuration_error, 'error')
+                return render_template('businessOwner_register.html')
 
             required_fields = [
                 first_name, surname, id_number, mobile, email,
@@ -387,10 +1155,7 @@ def businessOwner_register():
                 return render_template('businessOwner_register.html')
 
             if not re.fullmatch(r'\d{13}', id_number):
-                flash(
-                    'Enter a valid 13-digit South African ID number.',
-                    'error'
-                )
+                flash('Enter a valid 13-digit South African ID number.', 'error')
                 return render_template('businessOwner_register.html')
 
             if not re.fullmatch(r'\d{10}', mobile):
@@ -408,10 +1173,7 @@ def businessOwner_register():
                 return render_template('businessOwner_register.html')
 
             if not re.fullmatch(r'\d{10}', business_phone):
-                flash(
-                    'Enter a valid 10-digit business contact number.',
-                    'error'
-                )
+                flash('Enter a valid 10-digit business contact number.', 'error')
                 return render_template('businessOwner_register.html')
 
             if not valid_password(password):
@@ -434,13 +1196,9 @@ def businessOwner_register():
                 return render_template('businessOwner_register.html')
 
             allowed_business_types = {
-                'Sole Proprietor',
-                'Partnership',
-                'Private Company',
-                'Public Company',
-                'Non-Profit Company',
-                'Close Corporation',
-                'Other'
+                'Sole Proprietor', 'Partnership', 'Private Company',
+                'Public Company', 'Non-Profit Company',
+                'Close Corporation', 'Other'
             }
 
             if business_type not in allowed_business_types:
@@ -448,30 +1206,13 @@ def businessOwner_register():
                 return render_template('businessOwner_register.html')
 
             allowed_industries = {
-                'Retail',
-                'Construction',
-                'Manufacturing',
-                'Technology',
-                'Agriculture',
-                'Transport',
-                'Hospitality',
-                'Professional Services',
-                'Other'
+                'Retail', 'Construction', 'Manufacturing',
+                'Technology', 'Agriculture', 'Transport',
+                'Hospitality', 'Professional Services', 'Other'
             }
 
             if industry not in allowed_industries:
                 flash('Select a valid industry.', 'error')
-                return render_template('businessOwner_register.html')
-
-            if vat_registered not in {'Yes', 'No'}:
-                flash('Select a valid VAT registration option.', 'error')
-                return render_template('businessOwner_register.html')
-
-            if vat_registered == 'Yes' and not vat_number:
-                flash(
-                    'Enter your VAT number if your business is VAT registered.',
-                    'error'
-                )
                 return render_template('businessOwner_register.html')
 
             try:
@@ -501,10 +1242,6 @@ def businessOwner_register():
 
             if financial_year not in allowed_months:
                 flash('Select a valid financial year-end month.', 'error')
-                return render_template('businessOwner_register.html')
-
-            if payroll_required not in {'Yes', 'No'}:
-                flash('Select a valid payroll option.', 'error')
                 return render_template('businessOwner_register.html')
 
             accepted_at = datetime.now()
@@ -546,30 +1283,16 @@ def businessOwner_register():
             cursor.execute(
                 """
                 INSERT INTO users (
-                    first_name,
-                    last_name,
-                    email,
-                    phone_number,
-                    identity_type,
-                    identity_number,
-                    password_hash,
-                    account_status,
-                    terms_accepted_at,
-                    privacy_accepted_at
+                    first_name, last_name, email, phone_number,
+                    identity_type, identity_number, password_hash,
+                    account_status, terms_accepted_at, privacy_accepted_at
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
-                    first_name,
-                    surname,
-                    email,
-                    mobile,
-                    'SA_ID',
-                    id_number,
-                    password_hash,
-                    'active',
-                    accepted_at,
-                    accepted_at
+                    first_name, surname, email, mobile,
+                    'SA_ID', id_number, password_hash,
+                    'active', accepted_at, accepted_at
                 )
             )
 
@@ -578,64 +1301,41 @@ def businessOwner_register():
             cursor.execute(
                 """
                 INSERT INTO companies (
-                    registered_name,
-                    trading_name,
-                    registration_number,
-                    business_type,
-                    industry,
-                    business_email,
-                    business_phone,
-                    physical_address,
-                    city,
-                    province,
-                    postal_address,
-                    website,
-                    income_tax_number,
-                    vat_registered,
-                    vat_number,
-                    paye_number,
-                    uif_number,
-                    sdl_number,
-                    number_of_employees,
-                    created_by_user_id,
-                    business_start_date,
-                    financial_year_end_month,
+                    registered_name, trading_name, registration_number,
+                    business_type, industry, nature_of_business,
+                    business_email, business_phone, physical_address,
+                    city, province, postal_address, website,
+                    income_tax_number, vat_registered, vat_number,
+                    paye_number, uif_number, sdl_number,
+                    number_of_employees, created_by_user_id,
+                    business_start_date, financial_year_end_month,
                     payroll_required
                 )
                 VALUES (
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s
+                    %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s
                 )
                 """,
                 (
-                    registered_name,
-                    trading_name,
-                    registration_number,
-                    business_type,
-                    industry,
-                    business_email,
-                    business_phone,
-                    physical_address,
-                    city,
-                    province,
-                    postal_address,
-                    website,
-                    income_tax,
-                    vat_registered,
-                    vat_number,
-                    paye_number,
-                    uif_number,
-                    sdl_number,
-                    employees,
-                    user_id,
-                    business_start_date,
-                    financial_year,
-                    payroll_required
+                    registered_name, trading_name, registration_number,
+                    business_type, industry, nature_of_business,
+                    business_email, business_phone, physical_address,
+                    city, province, postal_address, website,
+                    income_tax, vat_registered, vat_number,
+                    paye_number, uif_number, sdl_number,
+                    employees, user_id, business_start_date,
+                    financial_year, payroll_required
                 )
             )
 
             company_id = cursor.lastrowid
+
+            save_company_people(cursor, company_id, directors, owners)
+
+            save_company_configuration(
+                cursor, company_id, configuration
+            )
 
             create_default_chart_of_accounts(cursor, company_id)
 
@@ -650,9 +1350,7 @@ def businessOwner_register():
             cursor.execute(
                 """
                 INSERT INTO company_users (
-                    user_id,
-                    company_id,
-                    membership_status,
+                    user_id, company_id, membership_status,
                     invited_by_user_id
                 )
                 VALUES (%s, %s, %s, %s)
@@ -663,10 +1361,7 @@ def businessOwner_register():
             cursor.execute(
                 """
                 INSERT INTO user_company_roles (
-                    user_id,
-                    company_id,
-                    role_id,
-                    assigned_by_user_id
+                    user_id, company_id, role_id, assigned_by_user_id
                 )
                 VALUES (%s, %s, %s, %s)
                 """,
@@ -809,14 +1504,10 @@ def accountantBookkeeper_register():
                 return render_template('accountantBookkeeper_register.html')
 
             allowed_services = {
-                'Bookkeeping',
-                'Cashbook Management',
-                'Accounts Payable and Receivable',
-                'Financial Reporting',
-                'Journal Entries',
-                'Financial Statements',
-                'Payroll Management',
-                'Tax Administration',
+                'Bookkeeping', 'Cashbook Management',
+                'Accounts Payable and Receivable', 'Financial Reporting',
+                'Journal Entries', 'Financial Statements',
+                'Payroll Management', 'Tax Administration',
                 'Account Reconciliation'
             }
 
@@ -929,7 +1620,6 @@ def accountantBookkeeper_register():
                 connection.rollback()
 
             print('Accountant registration error:', e)
-
             flash('Registration could not be completed. Please try again.', 'error')
 
         finally:
@@ -989,7 +1679,6 @@ def individualTaxpayer_register():
             return render_template('individualTaxpayer_register.html')
 
         if identity_type == 'SA_ID':
-
             if not re.fullmatch(r'\d{13}', identity_number):
                 flash(
                     'Please enter a valid 13-digit South African ID number.',
@@ -998,7 +1687,6 @@ def individualTaxpayer_register():
                 return render_template('individualTaxpayer_register.html')
 
         elif identity_type == 'PASSPORT':
-
             if not re.fullmatch(r'[A-Za-z0-9-]{3,30}', identity_number):
                 flash('Please enter a valid passport number.', 'error')
                 return render_template('individualTaxpayer_register.html')
@@ -1099,7 +1787,6 @@ def individualTaxpayer_register():
                 return render_template('individualTaxpayer_register.html')
 
             role_id = get_role_id(cursor, 'Individual Taxpayer')
-
             password_hash = generate_password_hash(password)
 
             cursor.execute(
@@ -1155,9 +1842,7 @@ def individualTaxpayer_register():
             for service in tax_services:
                 cursor.execute(
                     """
-                    INSERT INTO taxpayer_services (
-                        user_id, service_name
-                    )
+                    INSERT INTO taxpayer_services (user_id, service_name)
                     VALUES (%s, %s)
                     """,
                     (user_id, service)
@@ -1198,7 +1883,6 @@ def individualTaxpayer_register():
                 connection.rollback()
 
             print('Individual Taxpayer registration error:', e)
-
             flash('An unexpected error occurred. Please try again.', 'error')
 
         finally:
@@ -1246,6 +1930,7 @@ def serviceProvider_register():
 
             provider_type = request.form.get('provider_type', '').strip()
             business_name = request.form.get('business_name', '').strip()
+
             trading_name = request.form.get(
                 'trading_name', ''
             ).strip() or None
@@ -1275,13 +1960,9 @@ def serviceProvider_register():
             services = request.form.get('services', '').strip()
             description = request.form.get('description', '').strip()
             experience = request.form.get('experience', '').strip()
-            delivery_method = request.form.get(
-                'delivery_method', ''
-            ).strip()
+            delivery_method = request.form.get('delivery_method', '').strip()
 
-            service_areas = request.form.get(
-                'service_areas', ''
-            ).strip()
+            service_areas = request.form.get('service_areas', '').strip()
 
             operating_hours = request.form.get(
                 'operating_hours', ''
@@ -1308,7 +1989,6 @@ def serviceProvider_register():
                 return render_template('serviceProvider_register.html')
 
             if identity_type == 'SA_ID':
-
                 if not re.fullmatch(r'\d{13}', identity_number):
                     flash(
                         'Enter a valid 13-digit South African ID number.',
@@ -1317,7 +1997,6 @@ def serviceProvider_register():
                     return render_template('serviceProvider_register.html')
 
             elif identity_type == 'PASSPORT':
-
                 if not re.fullmatch(r'[A-Za-z0-9]{3,30}', identity_number):
                     flash('Enter a valid passport number.', 'error')
                     return render_template('serviceProvider_register.html')
@@ -1336,19 +2015,12 @@ def serviceProvider_register():
                 flash('Enter a valid email address.', 'error')
                 return render_template('serviceProvider_register.html')
 
-            if business_email and not re.fullmatch(
-                email_pattern, business_email
-            ):
+            if business_email and not re.fullmatch(email_pattern, business_email):
                 flash('Enter a valid business email address.', 'error')
                 return render_template('serviceProvider_register.html')
 
-            if business_phone and not re.fullmatch(
-                r'\d{10}', business_phone
-            ):
-                flash(
-                    'Enter a valid 10-digit business contact number.',
-                    'error'
-                )
+            if business_phone and not re.fullmatch(r'\d{10}', business_phone):
+                flash('Enter a valid 10-digit business contact number.', 'error')
                 return render_template('serviceProvider_register.html')
 
             if website and not re.match(r'^https?://', website, re.IGNORECASE):
@@ -1359,14 +2031,9 @@ def serviceProvider_register():
                 return render_template('serviceProvider_register.html')
 
             allowed_provider_types = {
-                'registered_business',
-                'sole_proprietor',
-                'informal_business',
-                'individual',
-                'partnership',
-                'cooperative',
-                'non_profit',
-                'other'
+                'registered_business', 'sole_proprietor',
+                'informal_business', 'individual', 'partnership',
+                'cooperative', 'non_profit', 'other'
             }
 
             if provider_type not in allowed_provider_types:
@@ -1385,8 +2052,7 @@ def serviceProvider_register():
                 return render_template('serviceProvider_register.html')
 
             allowed_experience = {
-                'less_than_1', '1_2', '3_5',
-                '6_10', 'more_than_10'
+                'less_than_1', '1_2', '3_5', '6_10', 'more_than_10'
             }
 
             if experience not in allowed_experience:
@@ -1438,30 +2104,16 @@ def serviceProvider_register():
             cursor.execute(
                 """
                 INSERT INTO users (
-                    first_name,
-                    last_name,
-                    email,
-                    phone_number,
-                    identity_type,
-                    identity_number,
-                    password_hash,
-                    account_status,
-                    terms_accepted_at,
-                    privacy_accepted_at
+                    first_name, last_name, email, phone_number,
+                    identity_type, identity_number, password_hash,
+                    account_status, terms_accepted_at, privacy_accepted_at
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
-                    first_name,
-                    surname,
-                    email,
-                    mobile,
-                    identity_type,
-                    identity_number,
-                    password_hash,
-                    'active',
-                    accepted_at,
-                    accepted_at
+                    first_name, surname, email, mobile,
+                    identity_type, identity_number, password_hash,
+                    'active', accepted_at, accepted_at
                 )
             )
 
@@ -1470,27 +2122,12 @@ def serviceProvider_register():
             cursor.execute(
                 """
                 INSERT INTO service_provider_profiles (
-                    user_id,
-                    provider_type,
-                    business_name,
-                    trading_name,
-                    registration_number,
-                    business_email,
-                    business_phone,
-                    physical_address,
-                    city,
-                    province,
-                    website,
-                    category,
-                    services,
-                    description,
-                    experience,
-                    delivery_method,
-                    service_areas,
-                    operating_hours,
-                    terms_accepted_at,
-                    privacy_accepted_at,
-                    verification_consent_at
+                    user_id, provider_type, business_name, trading_name,
+                    registration_number, business_email, business_phone,
+                    physical_address, city, province, website, category,
+                    services, description, experience, delivery_method,
+                    service_areas, operating_hours, terms_accepted_at,
+                    privacy_accepted_at, verification_consent_at
                 )
                 VALUES (
                     %s, %s, %s, %s, %s, %s, %s, %s,
@@ -1499,27 +2136,12 @@ def serviceProvider_register():
                 )
                 """,
                 (
-                    user_id,
-                    provider_type,
-                    business_name,
-                    trading_name,
-                    registration_number,
-                    business_email,
-                    business_phone,
-                    physical_address,
-                    city,
-                    province,
-                    website,
-                    category,
-                    services,
-                    description,
-                    experience,
-                    delivery_method,
-                    service_areas,
-                    operating_hours,
-                    accepted_at,
-                    accepted_at,
-                    accepted_at
+                    user_id, provider_type, business_name, trading_name,
+                    registration_number, business_email, business_phone,
+                    physical_address, city, province, website, category,
+                    services, description, experience, delivery_method,
+                    service_areas, operating_hours, accepted_at,
+                    accepted_at, accepted_at
                 )
             )
 
@@ -1585,21 +2207,27 @@ def get_notifications(user_id):
     cursor = connection.cursor(dictionary=True)
 
     try:
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT notification_id, title, message, is_read, created_at
             FROM notifications
             WHERE user_id = %s
             ORDER BY created_at DESC
             LIMIT 10
-        """, (user_id,))
+            """,
+            (user_id,)
+        )
 
         user_notifications = cursor.fetchall()
 
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT COUNT(*) AS unread_count
             FROM notifications
             WHERE user_id = %s AND is_read = FALSE
-        """, (user_id,))
+            """,
+            (user_id,)
+        )
 
         unread_count = cursor.fetchone()['unread_count']
 
@@ -1639,12 +2267,15 @@ def mark_notification_read(notification_id):
     cursor = connection.cursor()
 
     try:
-        cursor.execute("""
+        cursor.execute(
+            """
             UPDATE notifications
             SET is_read = TRUE
             WHERE notification_id = %s
             AND user_id = %s
-        """, (notification_id, session['user_id']))
+            """,
+            (notification_id, session['user_id'])
+        )
 
         connection.commit()
 
@@ -1729,7 +2360,8 @@ def get_business_accounts(user_id):
     cursor = connection.cursor(dictionary=True)
 
     try:
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT
                 companies.company_id,
                 companies.registered_name,
@@ -1744,7 +2376,9 @@ def get_business_accounts(user_id):
             WHERE company_users.user_id = %s
             AND company_users.membership_status = 'active'
             ORDER BY companies.company_id ASC
-        """, (user_id,))
+            """,
+            (user_id,)
+        )
 
         return cursor.fetchall()
 
@@ -1759,20 +2393,11 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
 
     today = date.today()
 
-    # Determine the financial year start date
     month_numbers = {
-        'January': 1,
-        'February': 2,
-        'March': 3,
-        'April': 4,
-        'May': 5,
-        'June': 6,
-        'July': 7,
-        'August': 8,
-        'September': 9,
-        'October': 10,
-        'November': 11,
-        'December': 12
+        'January': 1, 'February': 2, 'March': 3,
+        'April': 4, 'May': 5, 'June': 6,
+        'July': 7, 'August': 8, 'September': 9,
+        'October': 10, 'November': 11, 'December': 12
     }
 
     financial_year_end = month_numbers.get(
@@ -1780,11 +2405,15 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
     )
 
     if today.month <= financial_year_end:
-        financial_year_start = date(
-            today.year - 1,
-            financial_year_end + 1 if financial_year_end < 12 else 1,
-            1
-        ) if financial_year_end < 12 else date(today.year, 1, 1)
+
+        if financial_year_end < 12:
+            financial_year_start = date(
+                today.year - 1,
+                financial_year_end + 1,
+                1
+            )
+        else:
+            financial_year_start = date(today.year, 1, 1)
 
     else:
         financial_year_start = date(
@@ -1795,7 +2424,8 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
 
     # <Cash and Bank Balances>
 
-    cursor.execute("""
+    cursor.execute(
+        """
         SELECT
             a.account_code,
             COALESCE(
@@ -1819,7 +2449,9 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
         AND a.account_code IN ('1000', '1010')
         AND a.account_status = 'active'
         GROUP BY a.account_code
-    """, (company_id,))
+        """,
+        (company_id,)
+    )
 
     cash_bank_rows = cursor.fetchall()
 
@@ -1838,7 +2470,8 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
 
     # <Current Financial Year Income and Expenses>
 
-    cursor.execute("""
+    cursor.execute(
+        """
         SELECT
             COALESCE(
                 SUM(
@@ -1850,7 +2483,6 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
                 ),
                 0
             ) AS total_income,
-
             COALESCE(
                 SUM(
                     CASE
@@ -1861,37 +2493,27 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
                 ),
                 0
             ) AS total_expenses
-
         FROM journal_entries je
-
         INNER JOIN journal_lines jl
             ON je.journal_entry_id = jl.journal_entry_id
-
         INNER JOIN accounts a
             ON jl.account_id = a.account_id
-
         WHERE je.company_id = %s
         AND a.company_id = %s
         AND je.entry_status = 'posted'
         AND je.entry_date BETWEEN %s AND %s
         AND a.account_status = 'active'
-    """, (
-        company_id,
-        company_id,
-        financial_year_start,
-        today
-    ))
+        """,
+        (
+            company_id, company_id,
+            financial_year_start, today
+        )
+    )
 
     financial_totals = cursor.fetchone()
 
-    total_income = float(
-        financial_totals['total_income'] or 0
-    )
-
-    total_expenses = float(
-        financial_totals['total_expenses'] or 0
-    )
-
+    total_income = float(financial_totals['total_income'] or 0)
+    total_expenses = float(financial_totals['total_expenses'] or 0)
     net_profit = total_income - total_expenses
 
     # <Last Six Months Financial Chart>
@@ -1909,11 +2531,11 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
         1
     )
 
-    cursor.execute("""
+    cursor.execute(
+        """
         SELECT
             YEAR(je.entry_date) AS transaction_year,
             MONTH(je.entry_date) AS transaction_month,
-
             COALESCE(
                 SUM(
                     CASE
@@ -1924,7 +2546,6 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
                 ),
                 0
             ) AS monthly_income,
-
             COALESCE(
                 SUM(
                     CASE
@@ -1935,37 +2556,26 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
                 ),
                 0
             ) AS monthly_expenses
-
         FROM journal_entries je
-
         INNER JOIN journal_lines jl
             ON je.journal_entry_id = jl.journal_entry_id
-
         INNER JOIN accounts a
             ON jl.account_id = a.account_id
-
         WHERE je.company_id = %s
         AND a.company_id = %s
         AND je.entry_status = 'posted'
         AND je.entry_date BETWEEN %s AND %s
         AND a.account_status = 'active'
-
-        GROUP BY
-            YEAR(je.entry_date),
-            MONTH(je.entry_date)
-
-        ORDER BY
-            transaction_year,
-            transaction_month
-    """, (
-        company_id,
-        company_id,
-        chart_start_date,
-        today
-    ))
+        GROUP BY YEAR(je.entry_date), MONTH(je.entry_date)
+        ORDER BY transaction_year, transaction_month
+        """,
+        (
+            company_id, company_id,
+            chart_start_date, today
+        )
+    )
 
     monthly_rows = cursor.fetchall()
-
     monthly_lookup = {}
 
     for row in monthly_rows:
@@ -1995,10 +2605,7 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
 
         month_data = monthly_lookup.get(
             key,
-            {
-                'income': 0,
-                'expenses': 0
-            }
+            {'income': 0, 'expenses': 0}
         )
 
         monthly_financial_data.append({
@@ -2009,7 +2616,8 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
 
     # <Recent Posted Transactions>
 
-    cursor.execute("""
+    cursor.execute(
+        """
         SELECT
             je.journal_entry_id,
             je.entry_number,
@@ -2018,34 +2626,29 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
             je.description,
             COALESCE(SUM(jl.debit), 0) AS total_debit,
             COALESCE(SUM(jl.credit), 0) AS total_credit
-
         FROM journal_entries je
-
         LEFT JOIN journal_lines jl
             ON je.journal_entry_id = jl.journal_entry_id
-
         WHERE je.company_id = %s
         AND je.entry_status = 'posted'
-
         GROUP BY
             je.journal_entry_id,
             je.entry_number,
             je.reference_number,
             je.entry_date,
             je.description
-
-        ORDER BY
-            je.entry_date DESC,
-            je.journal_entry_id DESC
-
+        ORDER BY je.entry_date DESC, je.journal_entry_id DESC
         LIMIT 5
-    """, (company_id,))
+        """,
+        (company_id,)
+    )
 
     recent_transactions = cursor.fetchall()
 
     # <Outstanding Tasks>
 
-    cursor.execute("""
+    cursor.execute(
+        """
         SELECT
             task_id,
             task_title,
@@ -2054,19 +2657,14 @@ def get_business_dashboard_data(cursor, company_id, financial_year_end_month):
             task_status,
             due_date,
             assigned_to_user_id
-
         FROM tasks
-
         WHERE company_id = %s
         AND task_status IN ('pending', 'in_progress')
-
-        ORDER BY
-            due_date IS NULL,
-            due_date ASC,
-            task_id DESC
-
+        ORDER BY due_date IS NULL, due_date ASC, task_id DESC
         LIMIT 5
-    """, (company_id,))
+        """,
+        (company_id,)
+    )
 
     dashboard_tasks = cursor.fetchall()
 
@@ -2102,8 +2700,8 @@ def business_owner_dashboard():
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
 
-        # Retrieve businesses linked to this owner
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT
                 companies.company_id,
                 companies.registered_name,
@@ -2118,7 +2716,9 @@ def business_owner_dashboard():
             WHERE company_users.user_id = %s
             AND company_users.membership_status = 'active'
             ORDER BY companies.company_id ASC
-        """, (session['user_id'],))
+            """,
+            (session['user_id'],)
+        )
 
         business_accounts = cursor.fetchall()
 
@@ -2140,9 +2740,7 @@ def business_owner_dashboard():
                 dashboard_data=None
             )
 
-        # Check whether the selected business is still linked to the owner
         active_company_id = session.get('active_company_id')
-
         current_company = None
 
         if active_company_id:
@@ -2151,7 +2749,6 @@ def business_owner_dashboard():
                     current_company = company
                     break
 
-        # If no valid business is selected, use the first linked business
         if current_company is None:
             current_company = business_accounts[0]
             session['active_company_id'] = current_company['company_id']
@@ -2162,7 +2759,6 @@ def business_owner_dashboard():
             or 'Business name'
         )
 
-        # Retrieve dashboard information for the selected business
         dashboard_data = get_business_dashboard_data(
             cursor,
             current_company['company_id'],
@@ -2176,7 +2772,6 @@ def business_owner_dashboard():
         if connection and connection.is_connected():
             connection.close()
 
-    # Retrieve notifications
     user_notifications, unread_count = get_notifications(session['user_id'])
 
     return render_template(
@@ -2212,7 +2807,8 @@ def switch_business_account():
     cursor = connection.cursor(dictionary=True)
 
     try:
-        cursor.execute("""
+        cursor.execute(
+            """
             SELECT companies.company_id
             FROM companies
             INNER JOIN company_users
@@ -2221,7 +2817,9 @@ def switch_business_account():
             AND company_users.user_id = %s
             AND company_users.membership_status = 'active'
             LIMIT 1
-        """, (company_id, session['user_id']))
+            """,
+            (company_id, session['user_id'])
+        )
 
         company = cursor.fetchone()
 
@@ -2234,7 +2832,6 @@ def switch_business_account():
 
         session['active_company_id'] = company['company_id']
 
-        # Unique category for business switching only
         flash(
             'Business account switched successfully.',
             'business_switched'
@@ -2290,6 +2887,10 @@ def save_additional_business():
 
         business_type = request.form.get('business_type', '').strip()
         industry = request.form.get('industry', '').strip()
+
+        nature_of_business = request.form.get(
+            'nature_of_business', ''
+        ).strip() or None
 
         business_email = request.form.get(
             'business_email', ''
@@ -2347,21 +2948,23 @@ def save_additional_business():
             'payroll_required', ''
         ).strip()
 
+        directors, owners, people_error = get_company_people_from_form()
+
+        if people_error:
+            flash(people_error, 'error')
+            return redirect(url_for('add_business_account'))
+
+        configuration, configuration_error = get_company_configuration_from_form()
+
+        if configuration_error:
+            flash(configuration_error, 'error')
+            return redirect(url_for('add_business_account'))
+
         required_fields = [
-            trading_name,
-            registered_name,
-            business_type,
-            industry,
-            business_email,
-            business_phone,
-            physical_address,
-            city,
-            province,
-            vat_registered,
-            employees,
-            start_date,
-            financial_year,
-            payroll_required
+            trading_name, registered_name, business_type,
+            industry, business_email, business_phone,
+            physical_address, city, province, vat_registered,
+            employees, start_date, financial_year, payroll_required
         ]
 
         if not all(required_fields):
@@ -2379,13 +2982,9 @@ def save_additional_business():
             return redirect(url_for('add_business_account'))
 
         allowed_business_types = {
-            'Sole Proprietor',
-            'Partnership',
-            'Private Company',
-            'Public Company',
-            'Non-Profit Company',
-            'Close Corporation',
-            'Other'
+            'Sole Proprietor', 'Partnership', 'Private Company',
+            'Public Company', 'Non-Profit Company',
+            'Close Corporation', 'Other'
         }
 
         if business_type not in allowed_business_types:
@@ -2393,23 +2992,13 @@ def save_additional_business():
             return redirect(url_for('add_business_account'))
 
         allowed_industries = {
-            'Retail',
-            'Construction',
-            'Manufacturing',
-            'Technology',
-            'Agriculture',
-            'Transport',
-            'Hospitality',
-            'Professional Services',
-            'Other'
+            'Retail', 'Construction', 'Manufacturing',
+            'Technology', 'Agriculture', 'Transport',
+            'Hospitality', 'Professional Services', 'Other'
         }
 
         if industry not in allowed_industries:
             flash('Select a valid industry.', 'error')
-            return redirect(url_for('add_business_account'))
-
-        if vat_registered not in {'Yes', 'No'}:
-            flash('Select a valid VAT registration option.', 'error')
             return redirect(url_for('add_business_account'))
 
         if vat_registered == 'Yes' and not vat_number:
@@ -2448,13 +3037,8 @@ def save_additional_business():
             flash('Select a valid financial year-end month.', 'error')
             return redirect(url_for('add_business_account'))
 
-        if payroll_required not in {'Yes', 'No'}:
-            flash('Select a valid payroll option.', 'error')
-            return redirect(url_for('add_business_account'))
-
         connection = get_db_connection()
         cursor = connection.cursor()
-
         connection.start_transaction()
 
         if registration_number:
@@ -2482,73 +3066,50 @@ def save_additional_business():
         cursor.execute(
             """
             INSERT INTO companies (
-                registered_name,
-                trading_name,
-                registration_number,
-                business_type,
-                industry,
-                business_email,
-                business_phone,
-                physical_address,
-                city,
-                province,
-                postal_address,
-                website,
-                income_tax_number,
-                vat_registered,
-                vat_number,
-                paye_number,
-                uif_number,
-                sdl_number,
-                number_of_employees,
-                created_by_user_id,
-                business_start_date,
-                financial_year_end_month,
+                registered_name, trading_name, registration_number,
+                business_type, industry, nature_of_business,
+                business_email, business_phone, physical_address,
+                city, province, postal_address, website,
+                income_tax_number, vat_registered, vat_number,
+                paye_number, uif_number, sdl_number,
+                number_of_employees, created_by_user_id,
+                business_start_date, financial_year_end_month,
                 payroll_required
             )
             VALUES (
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s
             )
             """,
             (
-                registered_name,
-                trading_name,
-                registration_number,
-                business_type,
-                industry,
-                business_email,
-                business_phone,
-                physical_address,
-                city,
-                province,
-                postal_address,
-                website,
-                income_tax,
-                vat_registered,
-                vat_number,
-                paye_number,
-                uif_number,
-                sdl_number,
-                employees,
-                session['user_id'],
-                business_start_date,
-                financial_year,
-                payroll_required
+                registered_name, trading_name, registration_number,
+                business_type, industry, nature_of_business,
+                business_email, business_phone, physical_address,
+                city, province, postal_address, website,
+                income_tax, vat_registered, vat_number,
+                paye_number, uif_number, sdl_number,
+                employees, session['user_id'], business_start_date,
+                financial_year, payroll_required
             )
         )
 
         new_company_id = cursor.lastrowid
+
+        save_company_people(
+            cursor, new_company_id, directors, owners
+        )
+
+        save_company_configuration(
+            cursor, new_company_id, configuration
+        )
 
         create_default_chart_of_accounts(cursor, new_company_id)
 
         cursor.execute(
             """
             INSERT INTO company_users (
-                user_id,
-                company_id,
-                membership_status,
+                user_id, company_id, membership_status,
                 invited_by_user_id
             )
             VALUES (%s, %s, %s, %s)
@@ -2564,10 +3125,7 @@ def save_additional_business():
         cursor.execute(
             """
             INSERT INTO user_company_roles (
-                user_id,
-                company_id,
-                role_id,
-                assigned_by_user_id
+                user_id, company_id, role_id, assigned_by_user_id
             )
             VALUES (%s, %s, %s, %s)
             """,
@@ -2624,6 +3182,5849 @@ def save_additional_business():
             connection.close()
 
     return redirect(url_for('add_business_account'))
+
+
+
+# <Get Active Business Company>
+
+def get_active_business_company(cursor, user_id):
+
+    active_company_id = session.get('active_company_id')
+
+    if active_company_id:
+
+        cursor.execute(
+            """
+            SELECT
+                companies.company_id,
+                companies.registered_name,
+                companies.trading_name
+            FROM companies
+            INNER JOIN company_users
+                ON companies.company_id = company_users.company_id
+            WHERE companies.company_id = %s
+            AND company_users.user_id = %s
+            AND company_users.membership_status = 'active'
+            LIMIT 1
+            """,
+            (active_company_id, user_id)
+        )
+
+        company = cursor.fetchone()
+
+        if company:
+            return company
+
+    cursor.execute(
+        """
+        SELECT
+            companies.company_id,
+            companies.registered_name,
+            companies.trading_name
+        FROM companies
+        INNER JOIN company_users
+            ON companies.company_id = company_users.company_id
+        WHERE company_users.user_id = %s
+        AND company_users.membership_status = 'active'
+        ORDER BY companies.company_id ASC
+        LIMIT 1
+        """,
+        (user_id,)
+    )
+
+    company = cursor.fetchone()
+
+    if company:
+        session['active_company_id'] = company['company_id']
+
+    return company
+
+
+# <Chart of Accounts>
+
+@app.route('/business-owner/chart-of-accounts')
+def chart_of_accounts():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        search = request.args.get('search', '').strip()
+        selected_type = request.args.get('type', '').strip()
+
+        allowed_types = {
+            'Asset', 'Liability', 'Equity', 'Income', 'Expense'
+        }
+
+        sql = """
+            SELECT
+                account_id,
+                account_code,
+                account_name,
+                account_type,
+                account_subtype,
+                description,
+                is_system_account,
+                account_status
+            FROM accounts
+            WHERE company_id = %s
+        """
+
+        parameters = [company_id]
+
+        if search:
+            sql += """
+                AND (
+                    account_code LIKE %s
+                    OR account_name LIKE %s
+                )
+            """
+
+            parameters.extend([
+                f'%{search}%',
+                f'%{search}%'
+            ])
+
+        if selected_type in allowed_types:
+            sql += " AND account_type = %s"
+            parameters.append(selected_type)
+
+        sql += " ORDER BY account_code ASC"
+
+        cursor.execute(sql, tuple(parameters))
+        accounts = cursor.fetchall()
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        return render_template(
+            'chart_of_accounts.html',
+            accounts=accounts,
+            company_name=company_name,
+            search=search,
+            selected_type=selected_type
+        )
+
+    except Error as e:
+        print('Chart of Accounts database error:', e)
+        flash('Unable to load the Chart of Accounts.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# <Add Chart of Accounts Entry>
+
+@app.route('/business-owner/chart-of-accounts/add', methods=['GET', 'POST'])
+def add_chart_account():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        if request.method == 'POST':
+
+            account_code = request.form.get(
+                'account_code', ''
+            ).strip()
+
+            account_name = request.form.get(
+                'account_name', ''
+            ).strip()
+
+            account_type = request.form.get(
+                'account_type', ''
+            ).strip()
+
+            account_subtype = request.form.get(
+                'account_subtype', ''
+            ).strip() or None
+
+            description = request.form.get(
+                'description', ''
+            ).strip() or None
+
+            allowed_types = {
+                'Asset', 'Liability', 'Equity', 'Income', 'Expense'
+            }
+
+            if not account_code or not account_name or not account_type:
+                flash('Complete all required account fields.', 'error')
+
+            elif account_type not in allowed_types:
+                flash('Select a valid account type.', 'error')
+
+            else:
+                cursor.execute(
+                    """
+                    SELECT account_id
+                    FROM accounts
+                    WHERE company_id = %s
+                    AND account_code = %s
+                    """,
+                    (company_id, account_code)
+                )
+
+                existing_account = cursor.fetchone()
+
+                if existing_account:
+                    flash(
+                        'This account code already exists for this business.',
+                        'error'
+                    )
+
+                else:
+                    cursor.execute(
+                        """
+                        INSERT INTO accounts (
+                            company_id,
+                            account_code,
+                            account_name,
+                            account_type,
+                            account_subtype,
+                            description,
+                            is_system_account,
+                            account_status
+                        )
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            company_id,
+                            account_code,
+                            account_name,
+                            account_type,
+                            account_subtype,
+                            description,
+                            0,
+                            'active'
+                        )
+                    )
+
+                    connection.commit()
+
+                    flash('Account added successfully.', 'success')
+
+                    return redirect(url_for('chart_of_accounts'))
+
+        return render_template(
+            'add_chart_account.html',
+            company_name=company_name
+        )
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Add Chart of Accounts database error:', e)
+        flash('Unable to save the account. Please try again.', 'error')
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+    return redirect(url_for('chart_of_accounts'))
+
+
+# <General Ledger>
+
+@app.route('/business-owner/general-ledger')
+def general_ledger():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        # Get the accounts belonging to this business
+        cursor.execute(
+            """
+            SELECT
+                account_id,
+                account_code,
+                account_name,
+                account_type
+            FROM accounts
+            WHERE company_id = %s
+            AND account_status = 'active'
+            ORDER BY account_code ASC
+            """,
+            (company_id,)
+        )
+
+        accounts = cursor.fetchall()
+
+        selected_account_id = request.args.get('account_id', '').strip()
+        date_from = request.args.get('date_from', '').strip()
+        date_to = request.args.get('date_to', '').strip()
+
+        # Validate date filters
+        try:
+            if date_from:
+                date.fromisoformat(date_from)
+
+            if date_to:
+                date.fromisoformat(date_to)
+
+            if date_from and date_to and date_from > date_to:
+                raise ValueError
+
+        except ValueError:
+            flash('Please enter a valid date range.', 'error')
+            date_from = ''
+            date_to = ''
+
+        selected_account = None
+
+        if selected_account_id.isdigit():
+            cursor.execute(
+                """
+                SELECT
+                    account_id,
+                    account_code,
+                    account_name,
+                    account_type
+                FROM accounts
+                WHERE account_id = %s
+                AND company_id = %s
+                AND account_status = 'active'
+                LIMIT 1
+                """,
+                (int(selected_account_id), company_id)
+            )
+
+            selected_account = cursor.fetchone()
+
+        # Select the first active account if none was selected
+        if not selected_account and accounts:
+            selected_account = accounts[0]
+            selected_account_id = str(selected_account['account_id'])
+
+        transactions = []
+        total_debit = Decimal('0.00')
+        total_credit = Decimal('0.00')
+        opening_balance = Decimal('0.00')
+        running_balance = Decimal('0.00')
+
+        if selected_account:
+
+            account_id = selected_account['account_id']
+            account_type = selected_account['account_type']
+
+            # Assets and expenses normally have debit balances.
+            debit_normal_accounts = {'Asset', 'Expense'}
+
+            if account_type in debit_normal_accounts:
+                balance_side = 'Dr'
+            else:
+                balance_side = 'Cr'
+
+            # Calculate the opening balance before the selected start date
+            if date_from:
+
+                cursor.execute(
+                    """
+                    SELECT
+                        COALESCE(SUM(journal_lines.debit), 0) AS total_debit,
+                        COALESCE(SUM(journal_lines.credit), 0) AS total_credit
+                    FROM journal_lines
+                    INNER JOIN journal_entries
+                        ON journal_lines.journal_entry_id =
+                           journal_entries.journal_entry_id
+                    WHERE journal_lines.account_id = %s
+                    AND journal_entries.company_id = %s
+                    AND journal_entries.entry_status = 'posted'
+                    AND journal_entries.entry_date < %s
+                    """,
+                    (account_id, company_id, date_from)
+                )
+
+                opening_totals = cursor.fetchone()
+
+                if balance_side == 'Dr':
+                    opening_balance = (
+                        Decimal(str(opening_totals['total_debit']))
+                        - Decimal(str(opening_totals['total_credit']))
+                    )
+                else:
+                    opening_balance = (
+                        Decimal(str(opening_totals['total_credit']))
+                        - Decimal(str(opening_totals['total_debit']))
+                    )
+
+            running_balance = opening_balance
+
+            # Retrieve transactions for the selected account
+            sql = """
+                SELECT
+                    journal_entries.journal_entry_id,
+                    journal_entries.entry_number,
+                    journal_entries.reference_number,
+                    journal_entries.entry_date,
+                    journal_entries.description AS journal_description,
+                    journal_lines.line_description,
+                    journal_lines.debit,
+                    journal_lines.credit
+                FROM journal_lines
+                INNER JOIN journal_entries
+                    ON journal_lines.journal_entry_id =
+                       journal_entries.journal_entry_id
+                WHERE journal_lines.account_id = %s
+                AND journal_entries.company_id = %s
+                AND journal_entries.entry_status = 'posted'
+            """
+
+            parameters = [account_id, company_id]
+
+            if date_from:
+                sql += " AND journal_entries.entry_date >= %s"
+                parameters.append(date_from)
+
+            if date_to:
+                sql += " AND journal_entries.entry_date <= %s"
+                parameters.append(date_to)
+
+            sql += """
+                ORDER BY
+                    journal_entries.entry_date ASC,
+                    journal_entries.journal_entry_id ASC,
+                    journal_lines.journal_line_id ASC
+            """
+
+            cursor.execute(sql, tuple(parameters))
+            transaction_rows = cursor.fetchall()
+
+            # Calculate totals and running balances
+            for transaction in transaction_rows:
+
+                debit = Decimal(str(transaction['debit'] or 0))
+                credit = Decimal(str(transaction['credit'] or 0))
+
+                total_debit += debit
+                total_credit += credit
+
+                if balance_side == 'Dr':
+                    running_balance += debit - credit
+                else:
+                    running_balance += credit - debit
+
+                transaction['debit'] = debit
+                transaction['credit'] = credit
+                transaction['running_balance'] = running_balance
+                transaction['balance_side'] = balance_side
+
+                transactions.append(transaction)
+
+        return render_template(
+            'general_ledger.html',
+            company_name=company_name,
+            accounts=accounts,
+            selected_account=selected_account,
+            transactions=transactions,
+            date_from=date_from,
+            date_to=date_to,
+            opening_balance=opening_balance,
+            total_debit=total_debit,
+            total_credit=total_credit,
+            closing_balance=running_balance,
+            balance_side=balance_side if selected_account else 'Dr'
+        )
+
+    except Error as e:
+        print('General Ledger database error:', e)
+        flash('Unable to load the General Ledger.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# <Cashbook and Banking>
+
+@app.route('/business-owner/cashbook')
+def cashbook():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        # Get cash and bank ledger accounts for this business
+        cursor.execute(
+            """
+            SELECT
+                account_id,
+                account_code,
+                account_name,
+                account_type,
+                account_subtype
+            FROM accounts
+            WHERE company_id = %s
+            AND account_type = 'Asset'
+            AND account_status = 'active'
+            AND (
+                account_code IN ('1000', '1010')
+                OR LOWER(account_name) LIKE '%cash%'
+                OR LOWER(account_name) LIKE '%bank%'
+                OR LOWER(COALESCE(account_subtype, '')) IN ('cash', 'bank')
+            )
+            ORDER BY account_code ASC
+            """,
+            (company_id,)
+        )
+
+        cash_accounts = cursor.fetchall()
+
+        selected_account_id = request.args.get(
+            'account_id', ''
+        ).strip()
+
+        date_from = request.args.get('date_from', '').strip()
+        date_to = request.args.get('date_to', '').strip()
+
+        # Validate the date range
+        try:
+            if date_from:
+                date.fromisoformat(date_from)
+
+            if date_to:
+                date.fromisoformat(date_to)
+
+            if date_from and date_to and date_from > date_to:
+                raise ValueError
+
+        except ValueError:
+            flash('Please enter a valid date range.', 'error')
+            date_from = ''
+            date_to = ''
+
+        selected_account = None
+
+        if selected_account_id.isdigit():
+            cursor.execute(
+                """
+                SELECT
+                    account_id,
+                    account_code,
+                    account_name,
+                    account_type,
+                    account_subtype
+                FROM accounts
+                WHERE account_id = %s
+                AND company_id = %s
+                AND account_type = 'Asset'
+                AND account_status = 'active'
+                AND (
+                    account_code IN ('1000', '1010')
+                    OR LOWER(account_name) LIKE '%cash%'
+                    OR LOWER(account_name) LIKE '%bank%'
+                    OR LOWER(COALESCE(account_subtype, '')) IN ('cash', 'bank')
+                )
+                LIMIT 1
+                """,
+                (int(selected_account_id), company_id)
+            )
+
+            selected_account = cursor.fetchone()
+
+        if not selected_account and cash_accounts:
+            selected_account = cash_accounts[0]
+            selected_account_id = str(selected_account['account_id'])
+
+        transactions = []
+        opening_balance = Decimal('0.00')
+        total_receipts = Decimal('0.00')
+        total_payments = Decimal('0.00')
+        closing_balance = Decimal('0.00')
+
+        if selected_account:
+
+            account_id = selected_account['account_id']
+
+            # Calculate the balance before the selected start date
+            if date_from:
+                cursor.execute(
+                    """
+                    SELECT
+                        COALESCE(SUM(journal_lines.debit), 0) AS total_debit,
+                        COALESCE(SUM(journal_lines.credit), 0) AS total_credit
+                    FROM journal_lines
+                    INNER JOIN journal_entries
+                        ON journal_lines.journal_entry_id =
+                           journal_entries.journal_entry_id
+                    WHERE journal_lines.account_id = %s
+                    AND journal_entries.company_id = %s
+                    AND journal_entries.entry_status = 'posted'
+                    AND journal_entries.entry_date < %s
+                    """,
+                    (account_id, company_id, date_from)
+                )
+
+                opening_totals = cursor.fetchone()
+
+                opening_balance = (
+                    Decimal(str(opening_totals['total_debit']))
+                    - Decimal(str(opening_totals['total_credit']))
+                )
+
+            closing_balance = opening_balance
+
+            # Retrieve posted cashbook transactions
+            sql = """
+                SELECT
+                    journal_entries.journal_entry_id,
+                    journal_entries.entry_number,
+                    journal_entries.reference_number,
+                    journal_entries.entry_date,
+                    journal_entries.description AS journal_description,
+                    journal_lines.line_description,
+                    journal_lines.debit,
+                    journal_lines.credit
+                FROM journal_lines
+                INNER JOIN journal_entries
+                    ON journal_lines.journal_entry_id =
+                       journal_entries.journal_entry_id
+                WHERE journal_lines.account_id = %s
+                AND journal_entries.company_id = %s
+                AND journal_entries.entry_status = 'posted'
+            """
+
+            parameters = [account_id, company_id]
+
+            if date_from:
+                sql += " AND journal_entries.entry_date >= %s"
+                parameters.append(date_from)
+
+            if date_to:
+                sql += " AND journal_entries.entry_date <= %s"
+                parameters.append(date_to)
+
+            sql += """
+                ORDER BY
+                    journal_entries.entry_date ASC,
+                    journal_entries.journal_entry_id ASC,
+                    journal_lines.journal_line_id ASC
+            """
+
+            cursor.execute(sql, tuple(parameters))
+            transaction_rows = cursor.fetchall()
+
+            for transaction in transaction_rows:
+
+                debit = Decimal(str(transaction['debit'] or 0))
+                credit = Decimal(str(transaction['credit'] or 0))
+
+                # For an asset account, debit is money received
+                # and credit is money paid.
+                total_receipts += debit
+                total_payments += credit
+
+                closing_balance += debit - credit
+
+                transaction['receipt'] = debit
+                transaction['payment'] = credit
+                transaction['running_balance'] = closing_balance
+
+                transactions.append(transaction)
+
+        return render_template(
+            'cashbook.html',
+            company_name=company_name,
+            cash_accounts=cash_accounts,
+            selected_account=selected_account,
+            transactions=transactions,
+            date_from=date_from,
+            date_to=date_to,
+            opening_balance=opening_balance,
+            total_receipts=total_receipts,
+            total_payments=total_payments,
+            closing_balance=closing_balance
+        )
+
+    except Error as e:
+        print('Cashbook database error:', e)
+        flash('Unable to load the Cashbook.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.route('/business-owner/bank-reconciliation/link-accounts', methods=['GET', 'POST'])
+def link_bank_ledger_accounts():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        if request.method == 'POST':
+
+            bank_account_id = request.form.get(
+                'bank_account_id', type=int
+            )
+
+            ledger_account_id = request.form.get(
+                'ledger_account_id', type=int
+            )
+
+            if not bank_account_id or not ledger_account_id:
+                flash('Please select both accounts.', 'error')
+                return redirect(url_for('link_bank_ledger_accounts'))
+
+            cursor.execute(
+                """
+                SELECT bank_account_id
+                FROM company_bank_accounts
+                WHERE bank_account_id = %s
+                AND company_id = %s
+                AND account_status = 'active'
+                """,
+                (bank_account_id, company_id)
+            )
+
+            bank_account = cursor.fetchone()
+
+            cursor.execute(
+                """
+                SELECT account_id
+                FROM accounts
+                WHERE account_id = %s
+                AND company_id = %s
+                AND account_type = 'Asset'
+                AND account_status = 'active'
+                AND (
+                    account_code = '1010'
+                    OR LOWER(account_name) LIKE '%bank%'
+                )
+                """,
+                (ledger_account_id, company_id)
+            )
+
+            ledger_account = cursor.fetchone()
+
+            if not bank_account or not ledger_account:
+                flash('Invalid bank account or ledger account.', 'error')
+                return redirect(url_for('link_bank_ledger_accounts'))
+
+            cursor.execute(
+                """
+                UPDATE company_bank_accounts
+                SET ledger_account_id = %s
+                WHERE bank_account_id = %s
+                AND company_id = %s
+                """,
+                (ledger_account_id, bank_account_id, company_id)
+            )
+
+            connection.commit()
+
+            flash('Bank account linked successfully.', 'success')
+
+            return redirect(url_for('link_bank_ledger_accounts'))
+
+        cursor.execute(
+            """
+            SELECT
+                bank_account_id,
+                bank_name,
+                account_holder,
+                account_number,
+                account_type,
+                ledger_account_id
+            FROM company_bank_accounts
+            WHERE company_id = %s
+            AND account_status = 'active'
+            ORDER BY bank_name
+            """,
+            (company_id,)
+        )
+
+        bank_accounts = cursor.fetchall()
+
+        cursor.execute(
+            """
+            SELECT
+                account_id,
+                account_code,
+                account_name
+            FROM accounts
+            WHERE company_id = %s
+            AND account_type = 'Asset'
+            AND account_status = 'active'
+            AND (
+                account_code = '1010'
+                OR LOWER(account_name) LIKE '%bank%'
+            )
+            ORDER BY account_code
+            """,
+            (company_id,)
+        )
+
+        ledger_accounts = cursor.fetchall()
+
+        return render_template(
+            'link_bank_ledger_accounts.html',
+            bank_accounts=bank_accounts,
+            ledger_accounts=ledger_accounts
+        )
+
+    except Error as e:
+
+        if connection:
+            connection.rollback()
+
+        print('Bank account linking error:', e)
+
+        flash('Unable to load bank account information.', 'error')
+
+        return redirect(url_for('business_owner_dashboard'))
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.route('/business-owner/bank-reconciliation', methods=['GET', 'POST'])
+def bank_reconciliation():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        if request.method == 'POST':
+
+            bank_account_id = request.form.get(
+                'bank_account_id', type=int
+            )
+
+            start_date = request.form.get('statement_start_date')
+            end_date = request.form.get('statement_end_date')
+
+            opening_balance = request.form.get(
+                'statement_opening_balance', ''
+            ).strip()
+
+            closing_balance = request.form.get(
+                'statement_closing_balance', ''
+            ).strip()
+
+            if not all([
+                bank_account_id,
+                start_date,
+                end_date,
+                opening_balance,
+                closing_balance
+            ]):
+                flash('Please complete all reconciliation details.', 'error')
+                return redirect(url_for('bank_reconciliation'))
+
+            try:
+                start_date = date.fromisoformat(start_date)
+                end_date = date.fromisoformat(end_date)
+
+                opening_balance = Decimal(opening_balance)
+                closing_balance = Decimal(closing_balance)
+
+            except (ValueError, InvalidOperation):
+                flash('Please enter valid dates and balances.', 'error')
+                return redirect(url_for('bank_reconciliation'))
+
+            if start_date > end_date:
+                flash('The statement start date cannot be after the end date.', 'error')
+                return redirect(url_for('bank_reconciliation'))
+
+            cursor.execute(
+                """
+                SELECT
+                    bank_account_id,
+                    ledger_account_id
+                FROM company_bank_accounts
+                WHERE bank_account_id = %s
+                AND company_id = %s
+                AND account_status = 'active'
+                AND ledger_account_id IS NOT NULL
+                """,
+                (bank_account_id, company_id)
+            )
+
+            bank_account = cursor.fetchone()
+
+            if not bank_account:
+                flash(
+                    'Please select an active bank account linked to a ledger account.',
+                    'error'
+                )
+                return redirect(url_for('bank_reconciliation'))
+
+            ledger_account_id = bank_account['ledger_account_id']
+
+            cursor.execute(
+                """
+                SELECT COALESCE(SUM(jl.debit - jl.credit), 0)
+                    AS ledger_opening_balance
+                FROM journal_lines jl
+                INNER JOIN journal_entries je
+                    ON je.journal_entry_id = jl.journal_entry_id
+                WHERE je.company_id = %s
+                AND jl.account_id = %s
+                AND je.entry_status = 'posted'
+                AND je.entry_date < %s
+                """,
+                (company_id, ledger_account_id, start_date)
+            )
+
+            opening_result = cursor.fetchone()
+
+            ledger_opening_balance = (
+                opening_result['ledger_opening_balance']
+            )
+
+            cursor.execute(
+                """
+                SELECT COALESCE(SUM(jl.debit - jl.credit), 0)
+                    AS ledger_closing_balance
+                FROM journal_lines jl
+                INNER JOIN journal_entries je
+                    ON je.journal_entry_id = jl.journal_entry_id
+                WHERE je.company_id = %s
+                AND jl.account_id = %s
+                AND je.entry_status = 'posted'
+                AND je.entry_date <= %s
+                """,
+                (company_id, ledger_account_id, end_date)
+            )
+
+            closing_result = cursor.fetchone()
+
+            ledger_closing_balance = (
+                closing_result['ledger_closing_balance']
+            )
+
+            cursor.execute(
+                """
+                INSERT INTO bank_reconciliations (
+                    company_id,
+                    bank_account_id,
+                    ledger_account_id,
+                    statement_start_date,
+                    statement_end_date,
+                    statement_opening_balance,
+                    statement_closing_balance,
+                    ledger_opening_balance,
+                    ledger_closing_balance,
+                    reconciliation_status,
+                    created_by_user_id
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, 'draft', %s
+                )
+                """,
+                (
+                    company_id,
+                    bank_account_id,
+                    ledger_account_id,
+                    start_date,
+                    end_date,
+                    opening_balance,
+                    closing_balance,
+                    ledger_opening_balance,
+                    ledger_closing_balance,
+                    session['user_id']
+                )
+            )
+
+            connection.commit()
+
+            flash('Reconciliation created successfully.', 'success')
+
+            return redirect(url_for('bank_reconciliation'))
+
+        cursor.execute(
+            """
+            SELECT
+                bank_account_id,
+                bank_name,
+                account_holder,
+                account_number,
+                account_type
+            FROM company_bank_accounts
+            WHERE company_id = %s
+            AND account_status = 'active'
+            AND ledger_account_id IS NOT NULL
+            ORDER BY bank_name
+            """,
+            (company_id,)
+        )
+
+        bank_accounts = cursor.fetchall()
+
+        cursor.execute(
+            """
+            SELECT
+                br.reconciliation_id,
+                br.statement_start_date,
+                br.statement_end_date,
+                br.statement_opening_balance,
+                br.statement_closing_balance,
+                br.ledger_opening_balance,
+                br.ledger_closing_balance,
+                br.reconciliation_status,
+                cba.bank_name,
+                cba.account_number
+            FROM bank_reconciliations br
+            INNER JOIN company_bank_accounts cba
+                ON cba.bank_account_id = br.bank_account_id
+            WHERE br.company_id = %s
+            ORDER BY br.statement_end_date DESC,
+                     br.reconciliation_id DESC
+            """,
+            (company_id,)
+        )
+
+        reconciliations = cursor.fetchall()
+
+        return render_template(
+            'bank_reconciliation.html',
+            bank_accounts=bank_accounts,
+            reconciliations=reconciliations
+        )
+
+    except Error as e:
+
+        if connection:
+            connection.rollback()
+
+        print('Bank reconciliation error:', e)
+
+        flash('Unable to process the bank reconciliation.', 'error')
+
+        return redirect(url_for('business_owner_dashboard'))
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+
+@app.route('/business-owner/bank-reconciliation/<int:reconciliation_id>')
+def view_bank_reconciliation(reconciliation_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        cursor.execute(
+            """
+            SELECT
+                br.*,
+                cba.bank_name,
+                cba.account_holder,
+                cba.account_number,
+                cba.account_type,
+                a.account_code,
+                a.account_name
+            FROM bank_reconciliations br
+            INNER JOIN company_bank_accounts cba
+                ON cba.bank_account_id = br.bank_account_id
+                AND cba.company_id = br.company_id
+            INNER JOIN accounts a
+                ON a.account_id = br.ledger_account_id
+                AND a.company_id = br.company_id
+            WHERE br.reconciliation_id = %s
+            AND br.company_id = %s
+            """,
+            (reconciliation_id, company_id)
+        )
+
+        reconciliation = cursor.fetchone()
+
+        if not reconciliation:
+            flash('Reconciliation record not found.', 'error')
+            return redirect(url_for('bank_reconciliation'))
+
+        cursor.execute(
+            """
+            SELECT
+                statement_transaction_id,
+                transaction_date,
+                description,
+                reference_number,
+                deposit,
+                withdrawal,
+                match_status,
+                matched_journal_line_id
+            FROM bank_statement_transactions
+            WHERE reconciliation_id = %s
+            ORDER BY transaction_date, statement_transaction_id
+            """,
+            (reconciliation_id,)
+        )
+
+        transactions = cursor.fetchall()
+
+        matching_candidates = {}
+
+        if reconciliation['reconciliation_status'] == 'draft':
+
+            cursor.execute(
+                """
+                SELECT
+                    jl.journal_line_id,
+                    jl.journal_entry_id,
+                    jl.line_description,
+                    jl.debit,
+                    jl.credit,
+                    je.entry_number,
+                    je.reference_number,
+                    je.entry_date,
+                    je.description AS journal_description
+
+                FROM journal_lines jl
+
+                INNER JOIN journal_entries je
+                    ON je.journal_entry_id = jl.journal_entry_id
+                    AND je.company_id = %s
+
+                WHERE jl.account_id = %s
+                AND je.entry_status = 'posted'
+                AND je.entry_date BETWEEN %s AND %s
+
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM bank_statement_transactions bst
+                    WHERE bst.matched_journal_line_id =
+                          jl.journal_line_id
+                )
+
+                ORDER BY je.entry_date, jl.journal_line_id
+                """,
+                (
+                    company_id,
+                    reconciliation['ledger_account_id'],
+                    reconciliation['statement_start_date'],
+                    reconciliation['statement_end_date']
+                )
+            )
+
+            available_lines = cursor.fetchall()
+
+            for transaction in transactions:
+
+                candidates = []
+
+                deposit = Decimal(str(transaction['deposit']))
+                withdrawal = Decimal(str(transaction['withdrawal']))
+
+                if transaction['match_status'] == 'unmatched':
+
+                    for line in available_lines:
+
+                        debit = Decimal(str(line['debit']))
+                        credit = Decimal(str(line['credit']))
+
+                        if deposit > 0:
+                            if debit == deposit and credit == 0:
+                                candidates.append(line)
+
+                        elif withdrawal > 0:
+                            if credit == withdrawal and debit == 0:
+                                candidates.append(line)
+
+                matching_candidates[
+                    transaction['statement_transaction_id']
+                ] = candidates
+
+        return render_template(
+            'view_bank_reconciliation.html',
+            reconciliation=reconciliation,
+            transactions=transactions,
+            matching_candidates=matching_candidates
+        )
+
+    except Error as e:
+        print('View reconciliation error:', e)
+        flash('Unable to open the reconciliation.', 'error')
+        return redirect(url_for('bank_reconciliation'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.route('/business-owner/bank-reconciliation/<int:reconciliation_id>/add-transaction',methods=['POST'])
+def add_bank_statement_transaction(reconciliation_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to perform this action.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        cursor.execute(
+            """
+            SELECT
+                reconciliation_id,
+                statement_start_date,
+                statement_end_date,
+                reconciliation_status
+            FROM bank_reconciliations
+            WHERE reconciliation_id = %s
+            AND company_id = %s
+            """,
+            (reconciliation_id, company_id)
+        )
+
+        reconciliation = cursor.fetchone()
+
+        if not reconciliation:
+            flash('Reconciliation record not found.', 'error')
+            return redirect(url_for('bank_reconciliation'))
+
+        if reconciliation['reconciliation_status'] != 'draft':
+            flash('Transactions can only be added to draft reconciliations.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        transaction_date = date.fromisoformat(
+            request.form.get('transaction_date', '')
+        )
+
+        description = request.form.get('description', '').strip()
+        reference_number = request.form.get('reference_number', '').strip()
+
+        deposit = Decimal(request.form.get('deposit') or '0')
+        withdrawal = Decimal(request.form.get('withdrawal') or '0')
+
+        if not description:
+            flash('Please enter a transaction description.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        if not deposit.is_finite() or not withdrawal.is_finite():
+            flash('Please enter valid transaction amounts.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        if deposit < 0 or withdrawal < 0:
+            flash('Transaction amounts cannot be negative.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        if (deposit > 0 and withdrawal > 0) or (deposit == 0 and withdrawal == 0):
+            flash('Enter either a deposit or a withdrawal, not both.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        if not (
+            reconciliation['statement_start_date']
+            <= transaction_date
+            <= reconciliation['statement_end_date']
+        ):
+            flash('Transaction date must fall within the statement period.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        cursor.execute(
+            """
+            INSERT INTO bank_statement_transactions (
+                reconciliation_id,
+                transaction_date,
+                description,
+                reference_number,
+                deposit,
+                withdrawal
+            )
+            VALUES (%s, %s, %s, %s, %s, %s)
+            """,
+            (
+                reconciliation_id,
+                transaction_date,
+                description,
+                reference_number or None,
+                deposit,
+                withdrawal
+            )
+        )
+
+        connection.commit()
+
+        flash('Bank statement transaction added successfully.', 'success')
+
+    except (ValueError, InvalidOperation):
+        if connection:
+            connection.rollback()
+
+        flash('Please enter a valid transaction date and amounts.', 'error')
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Add bank statement transaction error:', e)
+        flash('Unable to add the bank statement transaction.', 'error')
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+    return redirect(
+        url_for(
+            'view_bank_reconciliation',
+            reconciliation_id=reconciliation_id
+        )
+    )
+
+
+@app.route('/business-owner/bank-reconciliation/<int:reconciliation_id>/match/<int:statement_transaction_id>',methods=['POST']
+)
+def match_bank_statement_transaction(
+    reconciliation_id,
+    statement_transaction_id
+):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to perform this action.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        connection.start_transaction()
+
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            connection.rollback()
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        journal_line_id = request.form.get('journal_line_id')
+
+        if not journal_line_id or not journal_line_id.isdigit():
+            connection.rollback()
+            flash('Please select an accounting transaction.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        journal_line_id = int(journal_line_id)
+
+        cursor.execute(
+            """
+            SELECT
+                bst.statement_transaction_id,
+                bst.transaction_date,
+                bst.deposit,
+                bst.withdrawal,
+                bst.match_status,
+                br.reconciliation_status,
+                br.statement_start_date,
+                br.statement_end_date,
+                br.ledger_account_id
+
+            FROM bank_statement_transactions bst
+
+            INNER JOIN bank_reconciliations br
+                ON br.reconciliation_id = bst.reconciliation_id
+                AND br.company_id = %s
+
+            WHERE bst.statement_transaction_id = %s
+            AND bst.reconciliation_id = %s
+
+            FOR UPDATE
+            """,
+            (
+                company_id,
+                statement_transaction_id,
+                reconciliation_id
+            )
+        )
+
+        statement_transaction = cursor.fetchone()
+
+        if not statement_transaction:
+            connection.rollback()
+            flash('Bank statement transaction not found.', 'error')
+            return redirect(url_for('bank_reconciliation'))
+
+        if statement_transaction['reconciliation_status'] != 'draft':
+            connection.rollback()
+            flash('Only draft reconciliations can be matched.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        if statement_transaction['match_status'] != 'unmatched':
+            connection.rollback()
+            flash('This statement transaction has already been processed.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        cursor.execute(
+            """
+            SELECT
+                jl.journal_line_id,
+                jl.account_id,
+                jl.debit,
+                jl.credit,
+                je.entry_status,
+                je.entry_date
+
+            FROM journal_lines jl
+
+            INNER JOIN journal_entries je
+                ON je.journal_entry_id = jl.journal_entry_id
+                AND je.company_id = %s
+
+            WHERE jl.journal_line_id = %s
+            FOR UPDATE
+            """,
+            (company_id, journal_line_id)
+        )
+
+        journal_line = cursor.fetchone()
+
+        if not journal_line:
+            connection.rollback()
+            flash('Accounting transaction not found.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        if journal_line['entry_status'] != 'posted':
+            connection.rollback()
+            flash('Only posted accounting transactions can be matched.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        if journal_line['account_id'] != statement_transaction['ledger_account_id']:
+            connection.rollback()
+            flash('The selected transaction belongs to another ledger account.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        if not (
+            statement_transaction['statement_start_date']
+            <= journal_line['entry_date']
+            <= statement_transaction['statement_end_date']
+        ):
+            connection.rollback()
+            flash('The accounting transaction is outside the statement period.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        cursor.execute(
+            """
+            SELECT statement_transaction_id
+            FROM bank_statement_transactions
+            WHERE matched_journal_line_id = %s
+            FOR UPDATE
+            """,
+            (journal_line_id,)
+        )
+
+        existing_match = cursor.fetchone()
+
+        if existing_match:
+            connection.rollback()
+            flash('This accounting transaction has already been matched.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        deposit = Decimal(str(statement_transaction['deposit']))
+        withdrawal = Decimal(str(statement_transaction['withdrawal']))
+
+        debit = Decimal(str(journal_line['debit']))
+        credit = Decimal(str(journal_line['credit']))
+
+        if deposit > 0:
+            valid_match = debit == deposit and credit == 0
+        else:
+            valid_match = credit == withdrawal and debit == 0
+
+        if not valid_match:
+            connection.rollback()
+            flash('The selected accounting amount does not match the bank transaction.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        cursor.execute(
+            """
+            UPDATE bank_statement_transactions
+            SET
+                matched_journal_line_id = %s,
+                match_status = 'matched'
+            WHERE statement_transaction_id = %s
+            AND reconciliation_id = %s
+            AND match_status = 'unmatched'
+            AND matched_journal_line_id IS NULL
+            """,
+            (
+                journal_line_id,
+                statement_transaction_id,
+                reconciliation_id
+            )
+        )
+
+        if cursor.rowcount != 1:
+            connection.rollback()
+            flash('The transaction could not be matched. Please refresh the page.', 'error')
+            return redirect(
+                url_for(
+                    'view_bank_reconciliation',
+                    reconciliation_id=reconciliation_id
+                )
+            )
+
+        connection.commit()
+
+        flash('Bank statement transaction matched successfully.', 'success')
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Match bank transaction error:', e)
+        flash('Unable to match the bank transaction.', 'error')
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+    return redirect(
+        url_for(
+            'view_bank_reconciliation',
+            reconciliation_id=reconciliation_id
+        )
+    )
+
+
+# <Journals Module>
+
+
+@app.route('/business-owner/journals')
+def journals():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        cursor.execute(
+            """
+            SELECT
+                je.journal_entry_id,
+                je.entry_number,
+                je.reference_number,
+                je.entry_date,
+                je.description,
+                je.entry_status,
+                je.created_at,
+                je.reversal_of_journal_entry_id,
+
+                CASE
+                    WHEN je.reversal_of_journal_entry_id IS NOT NULL
+                        THEN 'reversal'
+                    WHEN EXISTS (
+                        SELECT 1
+                        FROM journal_entries reversal
+                        WHERE reversal.reversal_of_journal_entry_id =
+                              je.journal_entry_id
+                        AND reversal.company_id = je.company_id
+                    )
+                        THEN 'reversed'
+                    ELSE je.entry_status
+                END AS display_status,
+
+                (
+                    SELECT reversal.journal_entry_id
+                    FROM journal_entries reversal
+                    WHERE reversal.reversal_of_journal_entry_id =
+                          je.journal_entry_id
+                    AND reversal.company_id = je.company_id
+                    LIMIT 1
+                ) AS reversal_journal_id,
+
+                (
+                    SELECT reversal.entry_number
+                    FROM journal_entries reversal
+                    WHERE reversal.reversal_of_journal_entry_id =
+                          je.journal_entry_id
+                    AND reversal.company_id = je.company_id
+                    LIMIT 1
+                ) AS reversal_entry_number,
+
+                COALESCE(SUM(jl.debit), 0) AS total_debit,
+                COALESCE(SUM(jl.credit), 0) AS total_credit
+
+            FROM journal_entries je
+
+            LEFT JOIN journal_lines jl
+                ON jl.journal_entry_id = je.journal_entry_id
+
+            WHERE je.company_id = %s
+
+            GROUP BY
+                je.journal_entry_id,
+                je.company_id,
+                je.entry_number,
+                je.reference_number,
+                je.entry_date,
+                je.description,
+                je.entry_status,
+                je.created_at,
+                je.reversal_of_journal_entry_id
+
+            ORDER BY
+                je.entry_date DESC,
+                je.journal_entry_id DESC
+            """,
+            (company_id,)
+        )
+
+        journal_entries = cursor.fetchall()
+
+        company_name = (
+            company['trading_name']
+            or company['registered_name']
+            or 'Business name'
+        )
+
+        return render_template(
+            'journals.html',
+            company_name=company_name,
+            journal_entries=journal_entries
+        )
+
+    except Error as e:
+        print('Journals overview error:', e)
+        flash('Unable to load journals.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# <Create Journal>
+
+@app.route('/business-owner/journals/create', methods=['GET', 'POST'])
+def create_journal():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash(
+            'You do not have permission to access this page.',
+            'error'
+        )
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+
+        if request.method == 'POST':
+            connection.start_transaction()
+
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            if request.method == 'POST':
+                connection.rollback()
+
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        cursor.execute(
+            """
+            SELECT
+                account_id,
+                account_code,
+                account_name,
+                account_type
+            FROM accounts
+            WHERE company_id = %s
+            AND account_status = 'active'
+            ORDER BY account_code ASC
+            """,
+            (company_id,)
+        )
+
+        accounts = cursor.fetchall()
+
+        company_name = (
+            company['trading_name']
+            or company['registered_name']
+            or 'Business name'
+        )
+
+        if request.method == 'GET':
+            return render_template(
+                'create_journal.html',
+                company_name=company_name,
+                accounts=accounts
+            )
+
+        entry_date_text = request.form.get(
+            'entry_date', ''
+        ).strip()
+
+        reference_number = request.form.get(
+            'reference_number', ''
+        ).strip() or None
+
+        description = request.form.get(
+            'description', ''
+        ).strip() or None
+
+        if reference_number and len(reference_number) > 100:
+            connection.rollback()
+            flash(
+                'The reference number cannot exceed 100 characters.',
+                'error'
+            )
+            return redirect(url_for('create_journal'))
+
+        if description and len(description) > 255:
+            connection.rollback()
+            flash(
+                'The description cannot exceed 255 characters.',
+                'error'
+            )
+            return redirect(url_for('create_journal'))
+
+        try:
+            entry_date = date.fromisoformat(entry_date_text)
+        except ValueError:
+            connection.rollback()
+            flash('Enter a valid journal date.', 'error')
+            return redirect(url_for('create_journal'))
+
+        account_ids = request.form.getlist('account_id[]')
+        line_descriptions = request.form.getlist(
+            'line_description[]'
+        )
+        debit_values = request.form.getlist('debit[]')
+        credit_values = request.form.getlist('credit[]')
+
+        row_count = max(
+            len(account_ids),
+            len(line_descriptions),
+            len(debit_values),
+            len(credit_values)
+        )
+
+        journal_lines = []
+
+        for index in range(row_count):
+
+            account_id_text = (
+                account_ids[index].strip()
+                if index < len(account_ids) else ''
+            )
+
+            line_description = (
+                line_descriptions[index].strip()
+                if index < len(line_descriptions) else ''
+            )
+
+            debit_text = (
+                debit_values[index].strip()
+                if index < len(debit_values) else ''
+            )
+
+            credit_text = (
+                credit_values[index].strip()
+                if index < len(credit_values) else ''
+            )
+
+            if not any([
+                account_id_text,
+                line_description,
+                debit_text,
+                credit_text
+            ]):
+                continue
+
+            if not account_id_text.isdigit():
+                connection.rollback()
+                flash(
+                    'Select an account for every completed journal line.',
+                    'error'
+                )
+                return redirect(url_for('create_journal'))
+
+            if line_description and len(line_description) > 255:
+                connection.rollback()
+                flash(
+                    'A journal line description cannot exceed 255 characters.',
+                    'error'
+                )
+                return redirect(url_for('create_journal'))
+
+            try:
+                debit = Decimal(debit_text or '0')
+                credit = Decimal(credit_text or '0')
+
+                if not debit.is_finite() or not credit.is_finite():
+                    raise InvalidOperation
+
+                if debit < 0 or credit < 0:
+                    raise InvalidOperation
+
+                if debit.as_tuple().exponent < -2:
+                    raise InvalidOperation
+
+                if credit.as_tuple().exponent < -2:
+                    raise InvalidOperation
+
+                maximum_amount = Decimal('9999999999999.99')
+
+                if debit > maximum_amount or credit > maximum_amount:
+                    raise InvalidOperation
+
+            except (InvalidOperation, ValueError):
+                connection.rollback()
+                flash(
+                    'Enter valid journal amounts with no more than '
+                    'two decimal places.',
+                    'error'
+                )
+                return redirect(url_for('create_journal'))
+
+            if (
+                (debit > 0 and credit > 0)
+                or (debit == 0 and credit == 0)
+            ):
+                connection.rollback()
+                flash(
+                    'Each journal line must contain either a debit '
+                    'or a credit amount.',
+                    'error'
+                )
+                return redirect(url_for('create_journal'))
+
+            cursor.execute(
+                """
+                SELECT account_id
+                FROM accounts
+                WHERE account_id = %s
+                AND company_id = %s
+                AND account_status = 'active'
+                LIMIT 1
+                """,
+                (int(account_id_text), company_id)
+            )
+
+            account = cursor.fetchone()
+
+            if not account:
+                connection.rollback()
+                flash(
+                    'One of the selected accounts is invalid for this business.',
+                    'error'
+                )
+                return redirect(url_for('create_journal'))
+
+            journal_lines.append((
+                int(account_id_text),
+                line_description or None,
+                debit,
+                credit
+            ))
+
+        if len(journal_lines) < 2:
+            connection.rollback()
+            flash(
+                'A journal must contain at least two completed accounting lines.',
+                'error'
+            )
+            return redirect(url_for('create_journal'))
+
+        # Lock the company row while generating the next journal number.
+        cursor.execute(
+            """
+            SELECT company_id
+            FROM companies
+            WHERE company_id = %s
+            FOR UPDATE
+            """,
+            (company_id,)
+        )
+
+        if not cursor.fetchone():
+            connection.rollback()
+            flash(
+                'The selected business account could not be found.',
+                'error'
+            )
+            return redirect(url_for('journals'))
+
+        journal_prefix = f'JRN-{entry_date.year}-'
+
+        cursor.execute(
+            """
+            SELECT COALESCE(
+                MAX(
+                    CAST(
+                        SUBSTRING_INDEX(entry_number, '-', -1)
+                        AS UNSIGNED
+                    )
+                ),
+                0
+            ) + 1 AS next_number
+            FROM journal_entries
+            WHERE company_id = %s
+            AND entry_number LIKE %s
+            """,
+            (company_id, f'{journal_prefix}%')
+        )
+
+        next_number = cursor.fetchone()['next_number']
+
+        entry_number = (
+            f'{journal_prefix}{int(next_number):06d}'
+        )
+
+        cursor.execute(
+            """
+            INSERT INTO journal_entries (
+                company_id,
+                entry_number,
+                reference_number,
+                entry_date,
+                description,
+                entry_status,
+                created_by_user_id
+            )
+            VALUES (%s, %s, %s, %s, %s, 'draft', %s)
+            """,
+            (
+                company_id,
+                entry_number,
+                reference_number,
+                entry_date,
+                description,
+                session['user_id']
+            )
+        )
+
+        journal_entry_id = cursor.lastrowid
+
+        cursor.executemany(
+            """
+            INSERT INTO journal_lines (
+                journal_entry_id,
+                account_id,
+                line_description,
+                debit,
+                credit
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            [
+                (
+                    journal_entry_id,
+                    account_id,
+                    line_description,
+                    debit,
+                    credit
+                )
+                for account_id, line_description, debit, credit
+                in journal_lines
+            ]
+        )
+
+        connection.commit()
+
+        flash(
+            f'Journal {entry_number} has been saved as a draft.',
+            'success'
+        )
+
+        return redirect(
+            url_for(
+                'view_journal',
+                journal_entry_id=journal_entry_id
+            )
+        )
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Create journal database error:', e)
+
+        flash('Unable to save the journal.', 'error')
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        print('Create journal unexpected error:', e)
+
+        flash(
+            'An unexpected error occurred while saving the journal.',
+            'error'
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+    return redirect(url_for('journals'))
+
+
+# <View Journal>
+
+
+@app.route('/business-owner/journals/<int:journal_entry_id>')
+def view_journal(journal_entry_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        # Get journal information
+
+        cursor.execute(
+            """
+            SELECT
+                journal_entry_id,
+                company_id,
+                entry_number,
+                reference_number,
+                entry_date,
+                description,
+                entry_status,
+                created_by_user_id,
+                created_at,
+                reversal_of_journal_entry_id
+            FROM journal_entries
+            WHERE journal_entry_id = %s
+            AND company_id = %s
+            LIMIT 1
+            """,
+            (journal_entry_id, company_id)
+        )
+
+        journal = cursor.fetchone()
+
+        if not journal:
+            flash('Journal not found.', 'error')
+            return redirect(url_for('journals'))
+
+        # Find reversal journal, if one exists
+
+        cursor.execute(
+            """
+            SELECT
+                journal_entry_id,
+                entry_number,
+                entry_date,
+                description
+            FROM journal_entries
+            WHERE reversal_of_journal_entry_id = %s
+            AND company_id = %s
+            LIMIT 1
+            """,
+            (journal_entry_id, company_id)
+        )
+
+        reversal_journal = cursor.fetchone()
+
+        # Find original journal if this is a reversal
+
+        original_journal = None
+
+        if journal['reversal_of_journal_entry_id']:
+
+            cursor.execute(
+                """
+                SELECT
+                    journal_entry_id,
+                    entry_number
+                FROM journal_entries
+                WHERE journal_entry_id = %s
+                AND company_id = %s
+                LIMIT 1
+                """,
+                (
+                    journal['reversal_of_journal_entry_id'],
+                    company_id
+                )
+            )
+
+            original_journal = cursor.fetchone()
+
+        # Get journal accounting lines
+
+        cursor.execute(
+            """
+            SELECT
+                jl.journal_line_id,
+                jl.account_id,
+                jl.line_description,
+                jl.debit,
+                jl.credit,
+                a.account_code,
+                a.account_name,
+                a.account_type
+            FROM journal_lines jl
+            INNER JOIN accounts a
+                ON a.account_id = jl.account_id
+                AND a.company_id = %s
+            WHERE jl.journal_entry_id = %s
+            ORDER BY jl.journal_line_id ASC
+            """,
+            (company_id, journal_entry_id)
+        )
+
+        journal_lines = cursor.fetchall()
+
+        # Calculate journal totals
+
+        total_debit = sum(
+            (
+                Decimal(str(line['debit'] or 0))
+                for line in journal_lines
+            ),
+            Decimal('0.00')
+        )
+
+        total_credit = sum(
+            (
+                Decimal(str(line['credit'] or 0))
+                for line in journal_lines
+            ),
+            Decimal('0.00')
+        )
+
+        return render_template(
+            'view_journal.html',
+            journal=journal,
+            journal_lines=journal_lines,
+            total_debit=total_debit,
+            total_credit=total_credit,
+            reversal_journal=reversal_journal,
+            original_journal=original_journal,
+            today=date.today().isoformat()
+        )
+
+    except Error as e:
+        print('View journal error:', e)
+        flash('Unable to open the journal.', 'error')
+        return redirect(url_for('journals'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# <Edit Draft Journal>
+
+@app.route(
+    '/business-owner/journals/<int:journal_entry_id>/edit',
+    methods=['GET', 'POST']
+)
+def edit_journal(journal_entry_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to edit journals.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+
+        if request.method == 'POST':
+            connection.start_transaction()
+
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            if request.method == 'POST':
+                connection.rollback()
+
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        cursor.execute(
+            """
+            SELECT
+                journal_entry_id,
+                company_id,
+                entry_number,
+                reference_number,
+                entry_date,
+                description,
+                entry_status
+            FROM journal_entries
+            WHERE journal_entry_id = %s
+            AND company_id = %s
+            LIMIT 1
+            """,
+            (journal_entry_id, company_id)
+        )
+
+        journal = cursor.fetchone()
+
+        if not journal:
+            if request.method == 'POST':
+                connection.rollback()
+
+            flash('Journal not found.', 'error')
+            return redirect(url_for('journals'))
+
+        if journal['entry_status'] != 'draft':
+            if request.method == 'POST':
+                connection.rollback()
+
+            flash('Only draft journals can be edited.', 'error')
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        cursor.execute(
+            """
+            SELECT
+                account_id,
+                account_code,
+                account_name,
+                account_type
+            FROM accounts
+            WHERE company_id = %s
+            AND account_status = 'active'
+            ORDER BY account_code ASC
+            """,
+            (company_id,)
+        )
+
+        accounts = cursor.fetchall()
+
+        cursor.execute(
+            """
+            SELECT
+                jl.journal_line_id,
+                jl.account_id,
+                jl.line_description,
+                jl.debit,
+                jl.credit
+            FROM journal_lines jl
+            WHERE jl.journal_entry_id = %s
+            ORDER BY jl.journal_line_id ASC
+            """,
+            (journal_entry_id,)
+        )
+
+        journal_lines = cursor.fetchall()
+
+        company_name = (
+            company['trading_name']
+            or company['registered_name']
+            or 'Business name'
+        )
+
+        if request.method == 'GET':
+            return render_template(
+                'edit_journal.html',
+                journal=journal,
+                journal_lines=journal_lines,
+                accounts=accounts,
+                company_name=company_name
+            )
+
+        # Lock and recheck the journal before changing it.
+        cursor.execute(
+            """
+            SELECT entry_status
+            FROM journal_entries
+            WHERE journal_entry_id = %s
+            AND company_id = %s
+            FOR UPDATE
+            """,
+            (journal_entry_id, company_id)
+        )
+
+        locked_journal = cursor.fetchone()
+
+        if not locked_journal:
+            connection.rollback()
+            flash('Journal not found.', 'error')
+            return redirect(url_for('journals'))
+
+        if locked_journal['entry_status'] != 'draft':
+            connection.rollback()
+            flash('Only draft journals can be edited.', 'error')
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        entry_date_text = request.form.get(
+            'entry_date', ''
+        ).strip()
+
+        reference_number = request.form.get(
+            'reference_number', ''
+        ).strip() or None
+
+        description = request.form.get(
+            'description', ''
+        ).strip() or None
+
+        if reference_number and len(reference_number) > 100:
+            connection.rollback()
+            flash(
+                'The reference number cannot exceed 100 characters.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'edit_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        if description and len(description) > 255:
+            connection.rollback()
+            flash(
+                'The description cannot exceed 255 characters.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'edit_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        try:
+            entry_date = date.fromisoformat(entry_date_text)
+        except ValueError:
+            connection.rollback()
+            flash('Enter a valid journal date.', 'error')
+            return redirect(
+                url_for(
+                    'edit_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        account_ids = request.form.getlist('account_id[]')
+        line_descriptions = request.form.getlist(
+            'line_description[]'
+        )
+        debit_values = request.form.getlist('debit[]')
+        credit_values = request.form.getlist('credit[]')
+
+        row_count = max(
+            len(account_ids),
+            len(line_descriptions),
+            len(debit_values),
+            len(credit_values)
+        )
+
+        updated_lines = []
+
+        for index in range(row_count):
+
+            account_id_text = (
+                account_ids[index].strip()
+                if index < len(account_ids) else ''
+            )
+
+            line_description = (
+                line_descriptions[index].strip()
+                if index < len(line_descriptions) else ''
+            )
+
+            debit_text = (
+                debit_values[index].strip()
+                if index < len(debit_values) else ''
+            )
+
+            credit_text = (
+                credit_values[index].strip()
+                if index < len(credit_values) else ''
+            )
+
+            if not any([
+                account_id_text,
+                line_description,
+                debit_text,
+                credit_text
+            ]):
+                continue
+
+            if not account_id_text.isdigit():
+                connection.rollback()
+                flash(
+                    'Select an account for every completed journal line.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'edit_journal',
+                        journal_entry_id=journal_entry_id
+                    )
+                )
+
+            if line_description and len(line_description) > 255:
+                connection.rollback()
+                flash(
+                    'A journal line description cannot exceed 255 characters.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'edit_journal',
+                        journal_entry_id=journal_entry_id
+                    )
+                )
+
+            try:
+                debit = Decimal(debit_text or '0')
+                credit = Decimal(credit_text or '0')
+
+                if not debit.is_finite() or not credit.is_finite():
+                    raise InvalidOperation
+
+                if debit < 0 or credit < 0:
+                    raise InvalidOperation
+
+                if debit.as_tuple().exponent < -2:
+                    raise InvalidOperation
+
+                if credit.as_tuple().exponent < -2:
+                    raise InvalidOperation
+
+                maximum_amount = Decimal('9999999999999.99')
+
+                if debit > maximum_amount or credit > maximum_amount:
+                    raise InvalidOperation
+
+            except (InvalidOperation, ValueError):
+                connection.rollback()
+                flash(
+                    'Enter valid amounts with no more than two decimal places.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'edit_journal',
+                        journal_entry_id=journal_entry_id
+                    )
+                )
+
+            if (
+                (debit > 0 and credit > 0)
+                or (debit == 0 and credit == 0)
+            ):
+                connection.rollback()
+                flash(
+                    'Each journal line must contain either a debit or a credit amount.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'edit_journal',
+                        journal_entry_id=journal_entry_id
+                    )
+                )
+
+            cursor.execute(
+                """
+                SELECT account_id
+                FROM accounts
+                WHERE account_id = %s
+                AND company_id = %s
+                AND account_status = 'active'
+                LIMIT 1
+                """,
+                (int(account_id_text), company_id)
+            )
+
+            if not cursor.fetchone():
+                connection.rollback()
+                flash(
+                    'One of the selected accounts is invalid for this business.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'edit_journal',
+                        journal_entry_id=journal_entry_id
+                    )
+                )
+
+            updated_lines.append((
+                int(account_id_text),
+                line_description or None,
+                debit,
+                credit
+            ))
+
+        if len(updated_lines) < 2:
+            connection.rollback()
+            flash(
+                'A journal must contain at least two accounting lines.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'edit_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        cursor.execute(
+            """
+            UPDATE journal_entries
+            SET
+                reference_number = %s,
+                entry_date = %s,
+                description = %s
+            WHERE journal_entry_id = %s
+            AND company_id = %s
+            AND entry_status = 'draft'
+            """,
+            (
+                reference_number,
+                entry_date,
+                description,
+                journal_entry_id,
+                company_id
+            )
+        )
+
+        if cursor.rowcount < 0:
+            connection.rollback()
+            flash('Unable to update the journal information.', 'error')
+            return redirect(
+                url_for(
+                    'edit_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        cursor.execute(
+            """
+            DELETE FROM journal_lines
+            WHERE journal_entry_id = %s
+            """,
+            (journal_entry_id,)
+        )
+
+        cursor.executemany(
+            """
+            INSERT INTO journal_lines (
+                journal_entry_id,
+                account_id,
+                line_description,
+                debit,
+                credit
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            [
+                (
+                    journal_entry_id,
+                    account_id,
+                    line_description,
+                    debit,
+                    credit
+                )
+                for account_id, line_description, debit, credit
+                in updated_lines
+            ]
+        )
+
+        connection.commit()
+
+        flash(
+            f'Journal {journal["entry_number"]} has been updated successfully.',
+            'success'
+        )
+
+        return redirect(
+            url_for(
+                'view_journal',
+                journal_entry_id=journal_entry_id
+            )
+        )
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Edit journal database error:', e)
+        flash('Unable to update the journal.', 'error')
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        print('Edit journal unexpected error:', e)
+        flash(
+            'An unexpected error occurred while updating the journal.',
+            'error'
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+    return redirect(
+        url_for(
+            'view_journal',
+            journal_entry_id=journal_entry_id
+        )
+    )
+
+
+# <Post Journal>
+
+@app.route('/business-owner/journals/<int:journal_entry_id>/post',methods=['POST'])
+def post_journal(journal_entry_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash(
+            'You do not have permission to perform this action.',
+            'error'
+        )
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        connection.start_transaction()
+
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not company:
+            connection.rollback()
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        cursor.execute(
+            """
+            SELECT
+                journal_entry_id,
+                entry_number,
+                entry_status
+            FROM journal_entries
+            WHERE journal_entry_id = %s
+            AND company_id = %s
+            FOR UPDATE
+            """,
+            (journal_entry_id, company_id)
+        )
+
+        journal = cursor.fetchone()
+
+        if not journal:
+            connection.rollback()
+            flash('Journal not found.', 'error')
+            return redirect(url_for('journals'))
+
+        if journal['entry_status'] != 'draft':
+            connection.rollback()
+            flash('Only draft journals can be posted.', 'error')
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        cursor.execute(
+            """
+            SELECT
+                COUNT(*) AS line_count,
+
+                COALESCE(SUM(jl.debit), 0)
+                    AS total_debit,
+
+                COALESCE(SUM(jl.credit), 0)
+                    AS total_credit,
+
+                SUM(
+                    CASE
+                        WHEN jl.debit IS NULL
+                        OR jl.credit IS NULL
+                        OR jl.debit < 0
+                        OR jl.credit < 0
+                        OR (jl.debit > 0 AND jl.credit > 0)
+                        OR (jl.debit = 0 AND jl.credit = 0)
+                        THEN 1
+                        ELSE 0
+                    END
+                ) AS invalid_line_count,
+
+                SUM(
+                    CASE
+                        WHEN a.account_id IS NULL
+                        THEN 1
+                        ELSE 0
+                    END
+                ) AS invalid_account_count
+
+            FROM journal_lines jl
+
+            LEFT JOIN accounts a
+                ON a.account_id = jl.account_id
+                AND a.company_id = %s
+                AND a.account_status = 'active'
+
+            WHERE jl.journal_entry_id = %s
+            """,
+            (company_id, journal_entry_id)
+        )
+
+        totals = cursor.fetchone()
+
+        total_debit = Decimal(
+            str(totals['total_debit'])
+        )
+
+        total_credit = Decimal(
+            str(totals['total_credit'])
+        )
+
+        if totals['line_count'] < 2:
+            connection.rollback()
+            flash(
+                'A journal must contain at least two lines.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        if totals['invalid_line_count']:
+            connection.rollback()
+            flash(
+                'The journal contains invalid debit or credit lines.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        if totals['invalid_account_count']:
+            connection.rollback()
+            flash(
+                'The journal contains an account that does not belong '
+                'to this business or is inactive.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        if total_debit <= 0 or total_debit != total_credit:
+            connection.rollback()
+            flash(
+                'This journal cannot be posted because total '
+                'debits must equal total credits.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        cursor.execute(
+            """
+            UPDATE journal_entries
+            SET entry_status = 'posted'
+            WHERE journal_entry_id = %s
+            AND company_id = %s
+            AND entry_status = 'draft'
+            """,
+            (journal_entry_id, company_id)
+        )
+
+        if cursor.rowcount != 1:
+            connection.rollback()
+            flash(
+                'The journal could not be posted. '
+                'Please refresh and try again.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        connection.commit()
+
+        flash(
+            f'Journal {journal["entry_number"]} '
+            'has been posted successfully.',
+            'success'
+        )
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Post journal error:', e)
+
+        flash(
+            'Unable to post the journal.',
+            'error'
+        )
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+    return redirect(
+        url_for(
+            'view_journal',
+            journal_entry_id=journal_entry_id
+        )
+    )
+
+# <Reverse Journal>
+
+@app.route('/business-owner/journals/<int:journal_entry_id>/reverse', methods=['POST'])
+def reverse_journal(journal_entry_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to reverse journals.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        connection.start_transaction()
+
+        cursor = connection.cursor(dictionary=True)
+
+        company = get_active_business_company(
+            cursor,
+            session['user_id']
+        )
+
+        if not company:
+            connection.rollback()
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+
+        # Lock the company row to prevent concurrent journal number generation
+
+        cursor.execute(
+            """
+            SELECT company_id
+            FROM companies
+            WHERE company_id = %s
+            FOR UPDATE
+            """,
+            (company_id,)
+        )
+
+        if not cursor.fetchone():
+            connection.rollback()
+            flash('Business account not found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        # Get and lock the original journal
+
+        cursor.execute(
+            """
+            SELECT
+                journal_entry_id,
+                entry_number,
+                entry_date,
+                description,
+                entry_status,
+                reversal_of_journal_entry_id
+            FROM journal_entries
+            WHERE journal_entry_id = %s
+            AND company_id = %s
+            FOR UPDATE
+            """,
+            (journal_entry_id, company_id)
+        )
+
+        original_journal = cursor.fetchone()
+
+        if not original_journal:
+            connection.rollback()
+            flash('Journal entry not found.', 'error')
+            return redirect(url_for('journals'))
+
+        if original_journal['entry_status'] != 'posted':
+            connection.rollback()
+            flash(
+                'Only posted journals can be reversed.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        if original_journal['reversal_of_journal_entry_id'] is not None:
+            connection.rollback()
+            flash(
+                'A reversal journal cannot itself be reversed.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        # Check whether this journal has already been reversed
+
+        cursor.execute(
+            """
+            SELECT
+                journal_entry_id,
+                entry_number
+            FROM journal_entries
+            WHERE reversal_of_journal_entry_id = %s
+            AND company_id = %s
+            """,
+            (journal_entry_id, company_id)
+        )
+
+        existing_reversal = cursor.fetchone()
+
+        if existing_reversal:
+            connection.rollback()
+            flash(
+                'This journal has already been reversed.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        # Validate reversal date and reason
+
+        reversal_date_text = request.form.get(
+            'reversal_date', ''
+        ).strip()
+
+        reversal_reason = request.form.get(
+            'reversal_reason', ''
+        ).strip()
+
+        try:
+            reversal_date = datetime.strptime(
+                reversal_date_text,
+                '%Y-%m-%d'
+            ).date()
+
+        except ValueError:
+            connection.rollback()
+            flash('Enter a valid reversal date.', 'error')
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        if not reversal_reason:
+            connection.rollback()
+            flash(
+                'Enter a reason for reversing this journal.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        if len(reversal_reason) > 150:
+            connection.rollback()
+            flash(
+                'The reversal reason cannot exceed 150 characters.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        # Get original journal lines and validate accounts
+
+        cursor.execute(
+            """
+            SELECT
+                jl.account_id,
+                jl.line_description,
+                jl.debit,
+                jl.credit,
+                a.account_id AS valid_account_id
+            FROM journal_lines jl
+            LEFT JOIN accounts a
+                ON a.account_id = jl.account_id
+                AND a.company_id = %s
+                AND a.account_status = 'active'
+            WHERE jl.journal_entry_id = %s
+            ORDER BY jl.journal_line_id
+            """,
+            (company_id, journal_entry_id)
+        )
+
+        original_lines = cursor.fetchall()
+
+        if len(original_lines) < 2:
+            connection.rollback()
+            flash(
+                'The original journal does not contain enough lines to reverse.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        total_debit = Decimal('0.00')
+        total_credit = Decimal('0.00')
+
+        for line in original_lines:
+
+            if line['valid_account_id'] is None:
+                connection.rollback()
+                flash(
+                    'The original journal contains an invalid or inactive account.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'view_journal',
+                        journal_entry_id=journal_entry_id
+                    )
+                )
+
+            debit = Decimal(str(line['debit'] or 0))
+            credit = Decimal(str(line['credit'] or 0))
+
+            if (
+                debit < 0
+                or credit < 0
+                or (debit > 0 and credit > 0)
+                or (debit == 0 and credit == 0)
+            ):
+                connection.rollback()
+                flash(
+                    'The original journal contains an invalid line.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'view_journal',
+                        journal_entry_id=journal_entry_id
+                    )
+                )
+
+            total_debit += debit
+            total_credit += credit
+
+        if (
+            total_debit <= 0
+            or total_debit != total_credit
+        ):
+            connection.rollback()
+            flash(
+                'The original journal is not balanced and cannot be reversed.',
+                'error'
+            )
+            return redirect(
+                url_for(
+                    'view_journal',
+                    journal_entry_id=journal_entry_id
+                )
+            )
+
+        # Generate the next journal number
+
+        cursor.execute(
+            """
+            SELECT COALESCE(
+                MAX(
+                    CAST(
+                        SUBSTRING_INDEX(entry_number, '-', -1)
+                        AS UNSIGNED
+                    )
+                ),
+                0
+            ) AS last_number
+            FROM journal_entries
+            WHERE company_id = %s
+            AND entry_number LIKE %s
+            """,
+            (
+                company_id,
+                f'JRN-{reversal_date.year}-%'
+            )
+        )
+
+        last_number = cursor.fetchone()['last_number']
+
+        sequence = int(last_number or 0) + 1
+
+        reversal_number = (
+            f'JRN-{reversal_date.year}-{sequence:06d}'
+        )
+
+        # Create reversal description
+
+        reversal_description = (
+            f'Reversal of {original_journal["entry_number"]}'
+            f' - {reversal_reason}'
+        )
+
+        # Create the new posted reversal journal
+
+        cursor.execute(
+            """
+            INSERT INTO journal_entries (
+                company_id,
+                entry_number,
+                reference_number,
+                entry_date,
+                description,
+                entry_status,
+                created_by_user_id,
+                reversal_of_journal_entry_id
+            )
+            VALUES (%s, %s, %s, %s, %s, 'posted', %s, %s)
+            """,
+            (
+                company_id,
+                reversal_number,
+                original_journal['entry_number'],
+                reversal_date,
+                reversal_description,
+                session['user_id'],
+                journal_entry_id
+            )
+        )
+
+        reversal_journal_id = cursor.lastrowid
+
+        # Reverse the debit and credit amounts
+
+        reversal_lines = []
+
+        for line in original_lines:
+
+            reversal_lines.append((
+                reversal_journal_id,
+                line['account_id'],
+                line['line_description'],
+                line['credit'],
+                line['debit']
+            ))
+
+        cursor.executemany(
+            """
+            INSERT INTO journal_lines (
+                journal_entry_id,
+                account_id,
+                line_description,
+                debit,
+                credit
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            reversal_lines
+        )
+
+        connection.commit()
+
+        flash(
+            f'Journal reversed successfully. Reversal number: {reversal_number}.',
+            'success'
+        )
+
+        return redirect(
+            url_for(
+                'view_journal',
+                journal_entry_id=reversal_journal_id
+            )
+        )
+
+    except Error as e:
+
+        if connection:
+            connection.rollback()
+
+        print('Journal reversal database error:', e)
+
+        flash(
+            'The journal could not be reversed.',
+            'error'
+        )
+
+    except Exception as e:
+
+        if connection:
+            connection.rollback()
+
+        print('Journal reversal error:', e)
+
+        flash(
+            'An unexpected error occurred while reversing the journal.',
+            'error'
+        )
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+    return redirect(
+        url_for(
+            'view_journal',
+            journal_entry_id=journal_entry_id
+        )
+    )
+
+# <Customers and Debtors>
+
+@app.route('/business-owner/customers')
+def customers():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        search = request.args.get('search', '').strip()
+        selected_status = request.args.get('status', 'active').strip().lower()
+
+        allowed_statuses = {'active', 'inactive', 'blocked'}
+
+        sql = """
+            SELECT
+                c.customer_id,
+                c.customer_code,
+                c.customer_type,
+                c.first_name,
+                c.last_name,
+                c.registered_name,
+                c.trading_name,
+                c.email,
+                c.phone_number,
+                c.credit_limit,
+                c.customer_status,
+                pt.term_name AS payment_term
+            FROM customers c
+            LEFT JOIN company_payment_terms pt
+                ON c.company_id = pt.company_id
+                AND c.payment_term_id = pt.payment_term_id
+                AND pt.party_type = 'customer'
+            WHERE c.company_id = %s
+        """
+
+        parameters = [company_id]
+
+        if search:
+            sql += """
+                AND (
+                    c.customer_code LIKE %s
+                    OR c.first_name LIKE %s
+                    OR c.last_name LIKE %s
+                    OR c.registered_name LIKE %s
+                    OR c.trading_name LIKE %s
+                    OR c.email LIKE %s
+                    OR c.phone_number LIKE %s
+                )
+            """
+
+            search_value = f'%{search}%'
+
+            parameters.extend([
+                search_value,
+                search_value,
+                search_value,
+                search_value,
+                search_value,
+                search_value,
+                search_value
+            ])
+
+        if selected_status in allowed_statuses:
+            sql += " AND c.customer_status = %s"
+            parameters.append(selected_status)
+
+        sql += " ORDER BY c.created_at DESC, c.customer_id DESC"
+
+        cursor.execute(sql, tuple(parameters))
+        customer_records = cursor.fetchall()
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        return render_template(
+            'customers.html',
+            customers=customer_records,
+            company_name=company_name,
+            search=search,
+            selected_status=selected_status
+        )
+
+    except Error as e:
+        print('Customers database error:', e)
+        flash('Unable to load the customer records.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+# <Add Customer>
+
+@app.route('/business-owner/customers/add', methods=['GET', 'POST'])
+def add_customer():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        cursor.execute("""
+            SELECT payment_term_id, term_name, credit_days
+            FROM company_payment_terms
+            WHERE company_id = %s
+              AND party_type = 'customer'
+              AND term_status = 'active'
+            ORDER BY is_default DESC, term_name
+        """, (company_id,))
+
+        payment_terms = cursor.fetchall()
+
+        cursor.execute("""
+            SELECT account_id
+            FROM accounts
+            WHERE company_id = %s
+              AND account_code = '1100'
+              AND account_status = 'active'
+            LIMIT 1
+        """, (company_id,))
+
+        control_account = cursor.fetchone()
+
+        if not control_account:
+            flash(
+                'The Accounts Receivable control account (1100) '
+                'could not be found.',
+                'error'
+            )
+            return redirect(url_for('customers'))
+
+        if request.method == 'POST':
+
+            customer_code = request.form.get('customer_code', '').strip()
+            customer_type = request.form.get('customer_type', '').strip()
+
+            first_name = request.form.get('first_name', '').strip()
+            last_name = request.form.get('last_name', '').strip()
+
+            registered_name = request.form.get(
+                'registered_name', ''
+            ).strip()
+
+            trading_name = request.form.get(
+                'trading_name', ''
+            ).strip()
+
+            registration_number = request.form.get(
+                'registration_number', ''
+            ).strip()
+
+            id_number = request.form.get('id_number', '').strip()
+            vat_number = request.form.get('vat_number', '').strip()
+
+            contact_person = request.form.get(
+                'contact_person', ''
+            ).strip()
+
+            email = request.form.get('email', '').strip()
+            phone_number = request.form.get('phone_number', '').strip()
+
+            alternative_phone = request.form.get(
+                'alternative_phone', ''
+            ).strip()
+
+            physical_address = request.form.get(
+                'physical_address', ''
+            ).strip()
+
+            physical_city = request.form.get(
+                'physical_city', ''
+            ).strip()
+
+            physical_province = request.form.get(
+                'physical_province', ''
+            ).strip()
+
+            physical_postal_code = request.form.get(
+                'physical_postal_code', ''
+            ).strip()
+
+            postal_address = request.form.get(
+                'postal_address', ''
+            ).strip()
+
+            postal_city = request.form.get(
+                'postal_city', ''
+            ).strip()
+
+            postal_province = request.form.get(
+                'postal_province', ''
+            ).strip()
+
+            postal_code = request.form.get(
+                'postal_code', ''
+            ).strip()
+
+            payment_term_value = request.form.get(
+                'payment_term_id', ''
+            ).strip()
+
+            credit_limit_value = request.form.get(
+                'credit_limit', '0'
+            ).strip()
+
+            notes = request.form.get('notes', '').strip()
+
+            if not customer_code:
+                flash('Customer code is required.', 'error')
+                return redirect(url_for('add_customer'))
+
+            if customer_type not in ('individual', 'business'):
+                flash('Please select a valid customer type.', 'error')
+                return redirect(url_for('add_customer'))
+
+            if customer_type == 'individual':
+                if not first_name or not last_name:
+                    flash(
+                        'First name and last name are required '
+                        'for individual customers.',
+                        'error'
+                    )
+                    return redirect(url_for('add_customer'))
+
+                registered_name = None
+                trading_name = None
+                registration_number = None
+
+            if customer_type == 'business':
+                if not registered_name:
+                    flash(
+                        'Registered business name is required.',
+                        'error'
+                    )
+                    return redirect(url_for('add_customer'))
+
+                first_name = None
+                last_name = None
+                id_number = None
+
+            try:
+                credit_limit = Decimal(credit_limit_value)
+
+                if credit_limit < 0:
+                    raise InvalidOperation
+
+            except (InvalidOperation, ValueError):
+                flash('Please enter a valid credit limit.', 'error')
+                return redirect(url_for('add_customer'))
+
+            payment_term_id = None
+
+            if payment_term_value:
+                try:
+                    payment_term_id = int(payment_term_value)
+                except ValueError:
+                    flash('Invalid payment term selected.', 'error')
+                    return redirect(url_for('add_customer'))
+
+                cursor.execute("""
+                    SELECT payment_term_id
+                    FROM company_payment_terms
+                    WHERE payment_term_id = %s
+                      AND company_id = %s
+                      AND party_type = 'customer'
+                      AND term_status = 'active'
+                """, (payment_term_id, company_id))
+
+                if not cursor.fetchone():
+                    flash('Invalid customer payment term.', 'error')
+                    return redirect(url_for('add_customer'))
+
+            cursor.execute("""
+                SELECT customer_id
+                FROM customers
+                WHERE company_id = %s
+                  AND customer_code = %s
+            """, (company_id, customer_code))
+
+            if cursor.fetchone():
+                flash(
+                    'This customer code is already in use.',
+                    'error'
+                )
+                return redirect(url_for('add_customer'))
+
+            cursor.execute("""
+                INSERT INTO customers (
+                    company_id,
+                    customer_code,
+                    customer_type,
+                    first_name,
+                    last_name,
+                    registered_name,
+                    trading_name,
+                    registration_number,
+                    id_number,
+                    vat_number,
+                    contact_person,
+                    email,
+                    phone_number,
+                    alternative_phone,
+                    physical_address,
+                    physical_city,
+                    physical_province,
+                    physical_postal_code,
+                    postal_address,
+                    postal_city,
+                    postal_province,
+                    postal_code,
+                    payment_term_id,
+                    credit_limit,
+                    control_account_id,
+                    customer_status,
+                    notes,
+                    created_by_user_id
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, 'active', %s, %s
+                )
+            """, (
+                company_id,
+                customer_code,
+                customer_type,
+                first_name or None,
+                last_name or None,
+                registered_name or None,
+                trading_name or None,
+                registration_number or None,
+                id_number or None,
+                vat_number or None,
+                contact_person or None,
+                email or None,
+                phone_number or None,
+                alternative_phone or None,
+                physical_address or None,
+                physical_city or None,
+                physical_province or None,
+                physical_postal_code or None,
+                postal_address or None,
+                postal_city or None,
+                postal_province or None,
+                postal_code or None,
+                payment_term_id,
+                credit_limit,
+                control_account['account_id'],
+                notes or None,
+                session['user_id']
+            ))
+
+            connection.commit()
+
+            flash('Customer successfully added.', 'success')
+            return redirect(url_for('customers'))
+
+        return render_template(
+            'add_customer.html',
+            payment_terms=payment_terms
+        )
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Add customer database error:', e)
+        flash('Unable to save the customer. Please try again.', 'error')
+        return redirect(url_for('customers'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+# <View Customer>
+
+@app.route('/business-owner/customers/<int:customer_id>')
+def view_customer(customer_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        cursor.execute("""
+            SELECT
+                c.*,
+                pt.term_name AS payment_term,
+                pt.credit_days,
+                a.account_code AS control_account_code,
+                a.account_name AS control_account_name
+            FROM customers c
+
+            LEFT JOIN company_payment_terms pt
+                ON c.company_id = pt.company_id
+                AND c.payment_term_id = pt.payment_term_id
+
+            LEFT JOIN accounts a
+                ON c.company_id = a.company_id
+                AND c.control_account_id = a.account_id
+
+            WHERE c.customer_id = %s
+              AND c.company_id = %s
+
+            LIMIT 1
+        """, (customer_id, company_id))
+
+        customer = cursor.fetchone()
+
+        if not customer:
+            flash('Customer record was not found.', 'error')
+            return redirect(url_for('customers'))
+
+        cursor.execute("""
+            SELECT
+                ct.customer_transaction_id,
+                ct.transaction_number,
+                ct.transaction_type,
+                ct.transaction_date,
+                ct.due_date,
+                ct.reference_number,
+                ct.description,
+                ct.debit_amount,
+                ct.credit_amount,
+                ct.transaction_status,
+                je.entry_number AS journal_entry_number
+
+            FROM customer_transactions ct
+
+            LEFT JOIN journal_entries je
+                ON je.journal_entry_id = ct.journal_entry_id
+                AND je.company_id = ct.company_id
+
+            WHERE ct.customer_id = %s
+              AND ct.company_id = %s
+
+            ORDER BY
+                ct.transaction_date ASC,
+                ct.customer_transaction_id ASC
+        """, (customer_id, company_id))
+
+        transactions = cursor.fetchall()
+
+        running_balance = Decimal('0.00')
+
+        for transaction in transactions:
+
+            debit = Decimal(
+                str(transaction['debit_amount'] or 0)
+            )
+
+            credit = Decimal(
+                str(transaction['credit_amount'] or 0)
+            )
+
+            if transaction['transaction_status'] == 'posted':
+                running_balance += debit - credit
+
+            transaction['running_balance'] = running_balance
+
+        transactions.reverse()
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        return render_template(
+            'view_customer.html',
+            customer=customer,
+            transactions=transactions,
+            company_name=company_name
+        )
+
+    except Error as e:
+        print('View customer database error:', e)
+        flash('Unable to load customer details.', 'error')
+        return redirect(url_for('customers'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# <Edit Customer>
+
+@app.route('/business-owner/customers/<int:customer_id>/edit', methods=['GET', 'POST'])
+def edit_customer(customer_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        cursor.execute("""
+            SELECT *
+            FROM customers
+            WHERE customer_id = %s
+              AND company_id = %s
+        """, (customer_id, company_id))
+
+        customer = cursor.fetchone()
+
+        if not customer:
+            flash('Customer not found.', 'error')
+            return redirect(url_for('customers'))
+
+        cursor.execute("""
+            SELECT payment_term_id, term_name, credit_days
+            FROM company_payment_terms
+            WHERE company_id = %s
+              AND party_type = 'customer'
+              AND term_status = 'active'
+            ORDER BY is_default DESC, term_name
+        """, (company_id,))
+
+        payment_terms = cursor.fetchall()
+
+        if request.method == 'POST':
+
+            customer_code = request.form.get(
+                'customer_code', ''
+            ).strip()
+
+            customer_type = request.form.get(
+                'customer_type', ''
+            ).strip()
+
+            first_name = request.form.get(
+                'first_name', ''
+            ).strip()
+
+            last_name = request.form.get(
+                'last_name', ''
+            ).strip()
+
+            registered_name = request.form.get(
+                'registered_name', ''
+            ).strip()
+
+            trading_name = request.form.get(
+                'trading_name', ''
+            ).strip()
+
+            registration_number = request.form.get(
+                'registration_number', ''
+            ).strip()
+
+            id_number = request.form.get(
+                'id_number', ''
+            ).strip()
+
+            vat_number = request.form.get(
+                'vat_number', ''
+            ).strip()
+
+            contact_person = request.form.get(
+                'contact_person', ''
+            ).strip()
+
+            email = request.form.get('email', '').strip()
+            phone_number = request.form.get(
+                'phone_number', ''
+            ).strip()
+
+            alternative_phone = request.form.get(
+                'alternative_phone', ''
+            ).strip()
+
+            physical_address = request.form.get(
+                'physical_address', ''
+            ).strip()
+
+            physical_city = request.form.get(
+                'physical_city', ''
+            ).strip()
+
+            physical_province = request.form.get(
+                'physical_province', ''
+            ).strip()
+
+            physical_postal_code = request.form.get(
+                'physical_postal_code', ''
+            ).strip()
+
+            postal_address = request.form.get(
+                'postal_address', ''
+            ).strip()
+
+            postal_city = request.form.get(
+                'postal_city', ''
+            ).strip()
+
+            postal_province = request.form.get(
+                'postal_province', ''
+            ).strip()
+
+            postal_code = request.form.get(
+                'postal_code', ''
+            ).strip()
+
+            payment_term_value = request.form.get(
+                'payment_term_id', ''
+            ).strip()
+
+            credit_limit_value = request.form.get(
+                'credit_limit', '0'
+            ).strip()
+
+            notes = request.form.get('notes', '').strip()
+
+            if not customer_code:
+                flash('Customer code is required.', 'error')
+                return redirect(
+                    url_for('edit_customer', customer_id=customer_id)
+                )
+
+            if customer_type not in ('individual', 'business'):
+                flash('Please select a valid customer type.', 'error')
+                return redirect(
+                    url_for('edit_customer', customer_id=customer_id)
+                )
+
+            if customer_type == 'individual':
+
+                if not first_name or not last_name:
+                    flash(
+                        'First name and last name are required '
+                        'for individual customers.',
+                        'error'
+                    )
+                    return redirect(
+                        url_for('edit_customer', customer_id=customer_id)
+                    )
+
+                registered_name = None
+                trading_name = None
+                registration_number = None
+
+            if customer_type == 'business':
+
+                if not registered_name:
+                    flash(
+                        'Registered business name is required.',
+                        'error'
+                    )
+                    return redirect(
+                        url_for('edit_customer', customer_id=customer_id)
+                    )
+
+                first_name = None
+                last_name = None
+                id_number = None
+
+            try:
+                credit_limit = Decimal(credit_limit_value)
+
+                if credit_limit < 0:
+                    raise InvalidOperation
+
+            except (InvalidOperation, ValueError):
+                flash('Please enter a valid credit limit.', 'error')
+                return redirect(
+                    url_for('edit_customer', customer_id=customer_id)
+                )
+
+            payment_term_id = None
+
+            if payment_term_value:
+                try:
+                    payment_term_id = int(payment_term_value)
+
+                except ValueError:
+                    flash('Invalid payment term selected.', 'error')
+                    return redirect(
+                        url_for('edit_customer', customer_id=customer_id)
+                    )
+
+                cursor.execute("""
+                    SELECT payment_term_id
+                    FROM company_payment_terms
+                    WHERE payment_term_id = %s
+                      AND company_id = %s
+                      AND party_type = 'customer'
+                      AND term_status = 'active'
+                """, (payment_term_id, company_id))
+
+                if not cursor.fetchone():
+                    flash('Invalid customer payment term.', 'error')
+                    return redirect(
+                        url_for('edit_customer', customer_id=customer_id)
+                    )
+
+            cursor.execute("""
+                SELECT customer_id
+                FROM customers
+                WHERE company_id = %s
+                  AND customer_code = %s
+                  AND customer_id <> %s
+            """, (company_id, customer_code, customer_id))
+
+            if cursor.fetchone():
+                flash(
+                    'This customer code is already in use.',
+                    'error'
+                )
+                return redirect(
+                    url_for('edit_customer', customer_id=customer_id)
+                )
+
+            cursor.execute("""
+                UPDATE customers
+                SET
+                    customer_code = %s,
+                    customer_type = %s,
+                    first_name = %s,
+                    last_name = %s,
+                    registered_name = %s,
+                    trading_name = %s,
+                    registration_number = %s,
+                    id_number = %s,
+                    vat_number = %s,
+                    contact_person = %s,
+                    email = %s,
+                    phone_number = %s,
+                    alternative_phone = %s,
+                    physical_address = %s,
+                    physical_city = %s,
+                    physical_province = %s,
+                    physical_postal_code = %s,
+                    postal_address = %s,
+                    postal_city = %s,
+                    postal_province = %s,
+                    postal_code = %s,
+                    payment_term_id = %s,
+                    credit_limit = %s,
+                    notes = %s
+                WHERE customer_id = %s
+                  AND company_id = %s
+            """, (
+                customer_code,
+                customer_type,
+                first_name or None,
+                last_name or None,
+                registered_name or None,
+                trading_name or None,
+                registration_number or None,
+                id_number or None,
+                vat_number or None,
+                contact_person or None,
+                email or None,
+                phone_number or None,
+                alternative_phone or None,
+                physical_address or None,
+                physical_city or None,
+                physical_province or None,
+                physical_postal_code or None,
+                postal_address or None,
+                postal_city or None,
+                postal_province or None,
+                postal_code or None,
+                payment_term_id,
+                credit_limit,
+                notes or None,
+                customer_id,
+                company_id
+            ))
+
+            connection.commit()
+
+            flash('Customer details successfully updated.', 'success')
+
+            return redirect(
+                url_for('view_customer', customer_id=customer_id)
+            )
+
+        return render_template(
+            'edit_customer.html',
+            customer=customer,
+            payment_terms=payment_terms
+        )
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Edit customer database error:', e)
+
+        flash(
+            'Unable to update the customer. Please try again.',
+            'error'
+        )
+
+        return redirect(url_for('customers'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# <Deactivate customer>
+
+@app.route('/business-owner/customers/<int:customer_id>/deactivate', methods=['POST'])
+def deactivate_customer(customer_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to perform this action.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        cursor.execute("""
+            SELECT customer_id, customer_status
+            FROM customers
+            WHERE customer_id = %s
+              AND company_id = %s
+            LIMIT 1
+        """, (customer_id, company_id))
+
+        customer = cursor.fetchone()
+
+        if not customer:
+            flash('Customer record was not found.', 'error')
+            return redirect(url_for('customers'))
+
+        if customer['customer_status'] == 'inactive':
+            flash('This customer is already inactive.', 'error')
+            return redirect(url_for(
+                'view_customer',
+                customer_id=customer_id
+            ))
+
+        if customer['customer_status'] == 'blocked':
+            flash('A blocked customer cannot be deactivated using this action.', 'error')
+            return redirect(url_for(
+                'view_customer',
+                customer_id=customer_id
+            ))
+
+        cursor.execute("""
+            UPDATE customers
+            SET customer_status = 'inactive'
+            WHERE customer_id = %s
+              AND company_id = %s
+              AND customer_status = 'active'
+        """, (customer_id, company_id))
+
+        connection.commit()
+
+        if cursor.rowcount == 1:
+            flash('Customer successfully deactivated.', 'success')
+        else:
+            flash('Customer status could not be updated.', 'error')
+
+        return redirect(url_for(
+            'view_customer',
+            customer_id=customer_id
+        ))
+
+    except Error as e:
+        if connection:
+            connection.rollback()
+
+        print('Deactivate customer database error:', e)
+        flash('Unable to deactivate customer.', 'error')
+
+        return redirect(url_for('customers'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+# <Customer Statement>
+
+@app.route('/business-owner/customers/<int:customer_id>/statement')
+def customer_statement(customer_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        cursor.execute("""
+            SELECT *
+            FROM customers
+            WHERE customer_id = %s
+              AND company_id = %s
+            LIMIT 1
+        """, (customer_id, company_id))
+
+        customer = cursor.fetchone()
+
+        if not customer:
+            flash('Customer record was not found.', 'error')
+            return redirect(url_for('customers'))
+
+        today = date.today()
+
+        start_date_value = request.args.get('start_date', '')
+        end_date_value = request.args.get('end_date', '')
+
+        try:
+            if start_date_value:
+                start_date = datetime.strptime(
+                    start_date_value, '%Y-%m-%d'
+                ).date()
+            else:
+                start_date = today.replace(day=1)
+
+            if end_date_value:
+                end_date = datetime.strptime(
+                    end_date_value, '%Y-%m-%d'
+                ).date()
+            else:
+                end_date = today
+
+            if start_date > end_date:
+                flash('The start date cannot be after the end date.', 'error')
+                return redirect(
+                    url_for('view_customer', customer_id=customer_id)
+                )
+
+        except ValueError:
+            flash('Please select valid statement dates.', 'error')
+            return redirect(
+                url_for('view_customer', customer_id=customer_id)
+            )
+
+        cursor.execute("""
+            SELECT
+                COALESCE(SUM(debit_amount - credit_amount), 0)
+                AS opening_balance
+            FROM customer_transactions
+            WHERE customer_id = %s
+              AND company_id = %s
+              AND transaction_status = 'posted'
+              AND transaction_date < %s
+        """, (customer_id, company_id, start_date))
+
+        opening_result = cursor.fetchone()
+
+        opening_balance = Decimal(
+            str(opening_result['opening_balance'] or 0)
+        )
+
+        cursor.execute("""
+            SELECT
+                customer_transaction_id,
+                transaction_number,
+                transaction_type,
+                transaction_date,
+                due_date,
+                reference_number,
+                description,
+                debit_amount,
+                credit_amount,
+                journal_entry_id
+
+            FROM customer_transactions
+
+            WHERE customer_id = %s
+              AND company_id = %s
+              AND transaction_status = 'posted'
+              AND transaction_date BETWEEN %s AND %s
+
+            ORDER BY
+                transaction_date ASC,
+                customer_transaction_id ASC
+        """, (
+            customer_id,
+            company_id,
+            start_date,
+            end_date
+        ))
+
+        transactions = cursor.fetchall()
+
+        running_balance = opening_balance
+
+        for transaction in transactions:
+
+            debit = Decimal(
+                str(transaction['debit_amount'] or 0)
+            )
+
+            credit = Decimal(
+                str(transaction['credit_amount'] or 0)
+            )
+
+            running_balance += debit - credit
+
+            transaction['running_balance'] = running_balance
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        return render_template(
+            'customer_statement.html',
+            customer=customer,
+            transactions=transactions,
+            company_name=company_name,
+            start_date=start_date,
+            end_date=end_date,
+            opening_balance=opening_balance,
+            closing_balance=running_balance
+        )
+
+    except Error as e:
+        print('Customer statement database error:', e)
+        flash('Unable to generate the customer statement.', 'error')
+        return redirect(url_for('view_customer', customer_id=customer_id))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+# <Customer Age Analysis>
+
+@app.route('/business-owner/customers/age-analysis')
+def customer_age_analysis():
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        report_date_value = request.args.get('report_date', '')
+
+        try:
+            if report_date_value:
+                report_date = datetime.strptime(
+                    report_date_value, '%Y-%m-%d'
+                ).date()
+            else:
+                report_date = date.today()
+
+        except ValueError:
+            flash('Please select a valid reporting date.', 'error')
+            return redirect(url_for('customers'))
+
+        cursor.execute("""
+            SELECT
+                customer_id,
+                customer_code,
+                customer_type,
+                first_name,
+                last_name,
+                registered_name,
+                trading_name,
+                customer_status,
+                opening_balance,
+                opening_balance_date
+
+            FROM customers
+
+            WHERE company_id = %s
+
+            ORDER BY customer_code ASC
+        """, (company_id,))
+
+        customers_list = cursor.fetchall()
+
+        customer_lookup = {}
+
+        for customer in customers_list:
+
+            customer['age_buckets'] = {
+                'current': Decimal('0.00'),
+                '30_days': Decimal('0.00'),
+                '60_days': Decimal('0.00'),
+                '90_days': Decimal('0.00'),
+                '120_plus': Decimal('0.00')
+            }
+
+            customer['total_outstanding'] = Decimal('0.00')
+            customer['unallocated_receipts'] = Decimal('0.00')
+            customer['unallocated_credits'] = Decimal('0.00')
+            customer['missing_due_dates'] = 0
+            customer['missing_opening_balance_date'] = False
+            customer['missing_date_details'] = []
+
+            customer_lookup[customer['customer_id']] = customer
+
+            if customer['customer_type'] == 'individual':
+                customer['customer_name'] = (
+                    f"{customer['first_name'] or ''} "
+                    f"{customer['last_name'] or ''}"
+                ).strip()
+            else:
+                customer['customer_name'] = (
+                    customer['trading_name']
+                    or customer['registered_name']
+                    or 'Unnamed Customer'
+                )
+
+            opening_balance = Decimal(
+                str(customer['opening_balance'] or 0)
+            )
+
+            if opening_balance > 0:
+
+                opening_date = customer['opening_balance_date']
+
+                if not opening_date:
+                    opening_date = report_date
+                    customer['missing_opening_balance_date'] = True
+
+                    customer['missing_date_details'].append(
+                        'Opening balance has no date. '
+                        'Temporarily included in Current.'
+                    )
+
+                days_overdue = (report_date - opening_date).days
+
+                if days_overdue <= 0:
+                    bucket = 'current'
+                elif days_overdue <= 30:
+                    bucket = '30_days'
+                elif days_overdue <= 60:
+                    bucket = '60_days'
+                elif days_overdue <= 90:
+                    bucket = '90_days'
+                else:
+                    bucket = '120_plus'
+
+                customer['age_buckets'][bucket] += opening_balance
+
+            elif opening_balance < 0:
+
+                customer['unallocated_credits'] += abs(
+                    opening_balance
+                )
+
+        cursor.execute("""
+            SELECT
+                ct.customer_transaction_id,
+                ct.customer_id,
+                ct.transaction_number,
+                ct.transaction_type,
+                ct.transaction_date,
+                ct.due_date,
+                ct.debit_amount,
+
+                COALESCE(
+                    (
+                        SELECT SUM(ca.allocated_amount)
+                        FROM customer_allocations ca
+                        WHERE ca.company_id = ct.company_id
+                          AND ca.customer_id = ct.customer_id
+                          AND ca.invoice_transaction_id =
+                              ct.customer_transaction_id
+                          AND ca.allocation_status = 'active'
+                          AND ca.allocation_date <= %s
+                    ),
+                    0
+                ) AS allocated_amount
+
+            FROM customer_transactions ct
+
+            WHERE ct.company_id = %s
+              AND ct.transaction_type IN (
+                  'invoice',
+                  'debit_adjustment'
+              )
+              AND ct.transaction_status = 'posted'
+              AND ct.transaction_date <= %s
+
+            ORDER BY
+                ct.transaction_date ASC,
+                ct.customer_transaction_id ASC
+
+        """, (report_date, company_id, report_date))
+
+        invoice_records = cursor.fetchall()
+
+        for invoice in invoice_records:
+
+            customer = customer_lookup.get(
+                invoice['customer_id']
+            )
+
+            if not customer:
+                continue
+
+            debit = Decimal(
+                str(invoice['debit_amount'] or 0)
+            )
+
+            allocated = Decimal(
+                str(invoice['allocated_amount'] or 0)
+            )
+
+            outstanding = max(
+                debit - allocated,
+                Decimal('0.00')
+            )
+
+            if outstanding <= 0:
+                continue
+
+            ageing_date = invoice['due_date']
+
+            if not ageing_date:
+
+                ageing_date = invoice['transaction_date']
+
+                customer['missing_due_dates'] += 1
+
+                customer['missing_date_details'].append(
+                    f"{invoice['transaction_type'].replace('_', ' ').title()} "
+                    f"{invoice['transaction_number'] or ''} "
+                    f"has no due date. Transaction date used instead."
+                )
+
+            days_overdue = (report_date - ageing_date).days
+
+            if days_overdue <= 0:
+                bucket = 'current'
+            elif days_overdue <= 30:
+                bucket = '30_days'
+            elif days_overdue <= 60:
+                bucket = '60_days'
+            elif days_overdue <= 90:
+                bucket = '90_days'
+            else:
+                bucket = '120_plus'
+
+            customer['age_buckets'][bucket] += outstanding
+
+        cursor.execute("""
+            SELECT
+                customer_id,
+                transaction_type,
+                SUM(credit_amount) AS total_amount
+
+            FROM customer_transactions
+
+            WHERE company_id = %s
+              AND transaction_status = 'posted'
+              AND transaction_date <= %s
+              AND transaction_type IN (
+                  'receipt',
+                  'credit_note',
+                  'credit_adjustment'
+              )
+
+            GROUP BY
+                customer_id,
+                transaction_type
+
+        """, (company_id, report_date))
+
+        credit_records = cursor.fetchall()
+
+        for record in credit_records:
+
+            customer = customer_lookup.get(
+                record['customer_id']
+            )
+
+            if not customer:
+                continue
+
+            amount = Decimal(
+                str(record['total_amount'] or 0)
+            )
+
+            if record['transaction_type'] == 'receipt':
+
+                customer['unallocated_receipts'] += amount
+
+            else:
+
+                customer['unallocated_credits'] += amount
+
+        overall_totals = {
+            'current': Decimal('0.00'),
+            '30_days': Decimal('0.00'),
+            '60_days': Decimal('0.00'),
+            '90_days': Decimal('0.00'),
+            '120_plus': Decimal('0.00'),
+            'total_outstanding': Decimal('0.00'),
+            'unallocated_receipts': Decimal('0.00'),
+            'unallocated_credits': Decimal('0.00')
+        }
+
+        for customer in customers_list:
+
+            for bucket in customer['age_buckets']:
+
+                overall_totals[bucket] += (
+                    customer['age_buckets'][bucket]
+                )
+
+            customer['total_outstanding'] = sum(
+                customer['age_buckets'].values(),
+                Decimal('0.00')
+            )
+
+            overall_totals['total_outstanding'] += (
+                customer['total_outstanding']
+            )
+
+            overall_totals['unallocated_receipts'] += (
+                customer['unallocated_receipts']
+            )
+
+            overall_totals['unallocated_credits'] += (
+                customer['unallocated_credits']
+            )
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        return render_template(
+            'customer_age_analysis.html',
+            customers=customers_list,
+            company_name=company_name,
+            report_date=report_date,
+            overall_totals=overall_totals
+        )
+
+    except Error as e:
+        print('Customer age analysis database error:', e)
+        flash('Unable to generate customer age analysis.', 'error')
+        return redirect(url_for('customers'))
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+# <Allocate Customer Payments>
+
+@app.route(
+    '/business-owner/customers/<int:customer_id>/allocate-payment',
+    methods=['GET', 'POST']
+)
+def allocate_customer_payment(customer_id):
+
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        current_company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        if not current_company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = current_company['company_id']
+
+        cursor.execute("""
+            SELECT *
+            FROM customers
+            WHERE customer_id = %s
+              AND company_id = %s
+            LIMIT 1
+        """, (customer_id, company_id))
+
+        customer = cursor.fetchone()
+
+        if not customer:
+            flash('Customer record was not found.', 'error')
+            return redirect(url_for('customers'))
+
+        # SAVE PAYMENT ALLOCATION
+
+        if request.method == 'POST':
+
+            try:
+                payment_transaction_id = int(
+                    request.form.get('payment_transaction_id', '')
+                )
+
+                invoice_transaction_id = int(
+                    request.form.get('invoice_transaction_id', '')
+                )
+
+                allocated_amount = Decimal(
+                    request.form.get('allocated_amount', '')
+                )
+
+                allocation_date = datetime.strptime(
+                    request.form.get('allocation_date', ''),
+                    '%Y-%m-%d'
+                ).date()
+
+            except (ValueError, InvalidOperation):
+                flash('Please enter valid allocation details.', 'error')
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            if allocated_amount <= Decimal('0.00'):
+                flash('The allocation amount must be greater than zero.', 'error')
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            if allocated_amount != allocated_amount.quantize(Decimal('0.01')):
+                flash('The allocation amount cannot have more than two decimal places.', 'error')
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            # Lock and validate the receipt transaction
+
+            cursor.execute("""
+                SELECT *
+                FROM customer_transactions
+                WHERE customer_transaction_id = %s
+                  AND company_id = %s
+                  AND customer_id = %s
+                FOR UPDATE
+            """, (
+                payment_transaction_id,
+                company_id,
+                customer_id
+            ))
+
+            receipt = cursor.fetchone()
+
+            if not receipt:
+                connection.rollback()
+                flash('The selected receipt could not be found.', 'error')
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            if (
+                receipt['transaction_type'] != 'receipt'
+                or receipt['transaction_status'] != 'posted'
+            ):
+                connection.rollback()
+                flash('Only posted customer receipts can be allocated.', 'error')
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            # Lock and validate the invoice transaction
+
+            cursor.execute("""
+                SELECT *
+                FROM customer_transactions
+                WHERE customer_transaction_id = %s
+                  AND company_id = %s
+                  AND customer_id = %s
+                FOR UPDATE
+            """, (
+                invoice_transaction_id,
+                company_id,
+                customer_id
+            ))
+
+            invoice = cursor.fetchone()
+
+            if not invoice:
+                connection.rollback()
+                flash('The selected invoice could not be found.', 'error')
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            if (
+                invoice['transaction_type'] != 'invoice'
+                or invoice['transaction_status'] != 'posted'
+            ):
+                connection.rollback()
+                flash('Only posted customer invoices can receive allocations.', 'error')
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            # Calculate receipt allocations already saved
+
+            cursor.execute("""
+                SELECT COALESCE(SUM(allocated_amount), 0)
+                    AS total_allocated
+                FROM customer_allocations
+                WHERE company_id = %s
+                  AND customer_id = %s
+                  AND payment_transaction_id = %s
+                  AND allocation_status = 'active'
+            """, (
+                company_id,
+                customer_id,
+                payment_transaction_id
+            ))
+
+            receipt_allocation_result = cursor.fetchone()
+
+            receipt_already_allocated = Decimal(
+                str(receipt_allocation_result['total_allocated'] or 0)
+            )
+
+            receipt_available = (
+                Decimal(str(receipt['credit_amount'] or 0))
+                - receipt_already_allocated
+            )
+
+            # Calculate invoice allocations already saved
+
+            cursor.execute("""
+                SELECT COALESCE(SUM(allocated_amount), 0)
+                    AS total_allocated
+                FROM customer_allocations
+                WHERE company_id = %s
+                  AND customer_id = %s
+                  AND invoice_transaction_id = %s
+                  AND allocation_status = 'active'
+            """, (
+                company_id,
+                customer_id,
+                invoice_transaction_id
+            ))
+
+            invoice_allocation_result = cursor.fetchone()
+
+            invoice_already_allocated = Decimal(
+                str(invoice_allocation_result['total_allocated'] or 0)
+            )
+
+            invoice_outstanding = (
+                Decimal(str(invoice['debit_amount'] or 0))
+                - invoice_already_allocated
+            )
+
+            # Validate allocation amount
+
+            if allocated_amount > receipt_available:
+                connection.rollback()
+                flash(
+                    'The allocation amount exceeds the receipt available balance.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            if allocated_amount > invoice_outstanding:
+                connection.rollback()
+                flash(
+                    'The allocation amount exceeds the invoice outstanding balance.',
+                    'error'
+                )
+                return redirect(
+                    url_for(
+                        'allocate_customer_payment',
+                        customer_id=customer_id
+                    )
+                )
+
+            # Save allocation
+
+            cursor.execute("""
+                INSERT INTO customer_allocations (
+                    company_id,
+                    customer_id,
+                    payment_transaction_id,
+                    invoice_transaction_id,
+                    allocated_amount,
+                    allocation_date,
+                    allocation_status,
+                    created_by_user_id
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, 'active', %s)
+            """, (
+                company_id,
+                customer_id,
+                payment_transaction_id,
+                invoice_transaction_id,
+                allocated_amount,
+                allocation_date,
+                session['user_id']
+            ))
+
+            connection.commit()
+
+            flash('Customer payment allocation saved successfully.', 'success')
+
+            return redirect(
+                url_for(
+                    'allocate_customer_payment',
+                    customer_id=customer_id
+                )
+            )
+
+        # LOAD OUTSTANDING INVOICES
+
+        cursor.execute("""
+            SELECT
+                ct.customer_transaction_id,
+                ct.transaction_number,
+                ct.transaction_date,
+                ct.due_date,
+                ct.reference_number,
+                ct.description,
+                ct.debit_amount,
+
+                COALESCE(
+                    (
+                        SELECT SUM(ca.allocated_amount)
+                        FROM customer_allocations ca
+                        WHERE ca.company_id = ct.company_id
+                          AND ca.customer_id = ct.customer_id
+                          AND ca.invoice_transaction_id =
+                              ct.customer_transaction_id
+                          AND ca.allocation_status = 'active'
+                    ), 0
+                ) AS allocated_amount
+
+            FROM customer_transactions ct
+
+            WHERE ct.company_id = %s
+              AND ct.customer_id = %s
+              AND ct.transaction_type = 'invoice'
+              AND ct.transaction_status = 'posted'
+
+            ORDER BY ct.transaction_date ASC,
+                     ct.customer_transaction_id ASC
+        """, (company_id, customer_id))
+
+        invoices = cursor.fetchall()
+
+        for invoice in invoices:
+            invoice['outstanding_amount'] = (
+                Decimal(str(invoice['debit_amount'] or 0))
+                - Decimal(str(invoice['allocated_amount'] or 0))
+            )
+
+        # LOAD AVAILABLE RECEIPTS
+
+        cursor.execute("""
+            SELECT
+                ct.customer_transaction_id,
+                ct.transaction_number,
+                ct.transaction_date,
+                ct.reference_number,
+                ct.description,
+                ct.credit_amount,
+
+                COALESCE(
+                    (
+                        SELECT SUM(ca.allocated_amount)
+                        FROM customer_allocations ca
+                        WHERE ca.company_id = ct.company_id
+                          AND ca.customer_id = ct.customer_id
+                          AND ca.payment_transaction_id =
+                              ct.customer_transaction_id
+                          AND ca.allocation_status = 'active'
+                    ), 0
+                ) AS allocated_amount
+
+            FROM customer_transactions ct
+
+            WHERE ct.company_id = %s
+              AND ct.customer_id = %s
+              AND ct.transaction_type = 'receipt'
+              AND ct.transaction_status = 'posted'
+
+            ORDER BY ct.transaction_date ASC,
+                     ct.customer_transaction_id ASC
+        """, (company_id, customer_id))
+
+        receipts = cursor.fetchall()
+
+        for receipt in receipts:
+            receipt['available_amount'] = (
+                Decimal(str(receipt['credit_amount'] or 0))
+                - Decimal(str(receipt['allocated_amount'] or 0))
+            )
+
+        company_name = (
+            current_company['trading_name']
+            or current_company['registered_name']
+            or 'Business name'
+        )
+
+        return render_template(
+            'allocate_customer_payment.html',
+            customer=customer,
+            invoices=invoices,
+            receipts=receipts,
+            company_name=company_name,
+            today=date.today().isoformat()
+        )
+
+    except Error as e:
+
+        if connection:
+            connection.rollback()
+
+        print('Customer payment allocation database error:', e)
+
+        flash('Unable to process customer payment allocation.', 'error')
+
+        return redirect(
+            url_for(
+                'view_customer',
+                customer_id=customer_id
+            )
+        )
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+# <Sales Invoice>
+
+
+
+@app.route('/business-owner/create-sales-invoice', methods=['GET', 'POST'])
+def create_sales_invoice():
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash("You are not authorised to access this page.", "error")
+        return redirect(url_for('business_owner_dashboard'))
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    customers = []
+    today = date.today().isoformat()
+
+    try:
+        company = get_active_business_company(
+            cursor, session['user_id']
+        )
+
+        company_id = company['company_id']
+
+        cursor.execute("""
+            SELECT customer_id, customer_code, customer_type,
+                   first_name, last_name, registered_name,
+                   trading_name
+            FROM customers
+            WHERE company_id = %s
+              AND customer_status = 'active'
+            ORDER BY customer_code
+        """, (company_id,))
+
+        customers = cursor.fetchall()
+
+        if request.method == 'GET':
+            selected_customer_id = request.args.get(
+                'customer_id', ''
+            )
+
+            return render_template(
+                'create_sales_invoice.html',
+                customers=customers,
+                today=today,
+                selected_customer_id=selected_customer_id
+            )
+
+        customer_id = request.form.get('customer_id')
+
+        invoice_date = date.fromisoformat(
+            request.form.get('invoice_date', '')
+        )
+
+        due_date_value = request.form.get('due_date', '').strip()
+
+        due_date = (
+            date.fromisoformat(due_date_value)
+            if due_date_value else None
+        )
+
+        reference_number = request.form.get(
+            'reference_number', ''
+        ).strip()
+
+        invoice_description = request.form.get(
+            'invoice_description', ''
+        ).strip()
+
+        if len(reference_number) > 100:
+            raise ValueError("Reference number is too long.")
+
+        if len(invoice_description) > 255:
+            raise ValueError("Invoice description is too long.")
+
+        if due_date and due_date < invoice_date:
+            raise ValueError("Due date cannot be before invoice date.")
+
+        cursor.execute("""
+            SELECT customer_id
+            FROM customers
+            WHERE customer_id = %s
+              AND company_id = %s
+              AND customer_status = 'active'
+        """, (customer_id, company_id))
+
+        if not cursor.fetchone():
+            raise ValueError("Please select a valid active customer.")
+
+        descriptions = request.form.getlist('line_description[]')
+        quantities = request.form.getlist('quantity[]')
+        unit_prices = request.form.getlist('unit_price[]')
+        vat_rates = request.form.getlist('vat_rate[]')
+
+        if not (
+            len(descriptions) == len(quantities)
+            == len(unit_prices) == len(vat_rates)
+        ):
+            raise ValueError("Invalid invoice line information.")
+
+        if not descriptions:
+            raise ValueError("Add at least one invoice item.")
+
+        lines = []
+
+        subtotal_total = Decimal('0.00')
+        vat_total = Decimal('0.00')
+        invoice_total = Decimal('0.00')
+
+        money_round = Decimal('0.01')
+
+        for description, quantity, unit_price, vat_rate in zip(
+            descriptions, quantities, unit_prices, vat_rates
+        ):
+            description = description.strip()
+
+            if not description or len(description) > 255:
+                raise ValueError("Each item needs a valid description.")
+
+            try:
+                quantity = Decimal(quantity)
+                unit_price = Decimal(unit_price)
+
+                if vat_rate == 'exempt':
+                    vat_rate = Decimal('0.00')
+                else:
+                    vat_rate = Decimal(vat_rate)
+
+            except InvalidOperation:
+                raise ValueError("Invalid invoice item amounts.")
+
+            if not quantity.is_finite() or not unit_price.is_finite():
+                raise ValueError("Invalid invoice item amounts.")
+
+            if not vat_rate.is_finite():
+                raise ValueError("Invalid VAT rate.")
+
+            if quantity <= 0:
+                raise ValueError("Quantity must be greater than zero.")
+
+            if unit_price < 0:
+                raise ValueError("Unit price cannot be negative.")
+
+            if vat_rate not in (
+                Decimal('0.00'),
+                Decimal('15.00')
+            ):
+                raise ValueError("Invalid VAT rate selected.")
+
+            if quantity.as_tuple().exponent < -4:
+                raise ValueError(
+                    "Quantity can have up to 4 decimal places."
+                )
+
+            if unit_price.as_tuple().exponent < -2:
+                raise ValueError(
+                    "Unit price can have up to 2 decimal places."
+                )
+
+            if quantity > Decimal('9999999999999.9999'):
+                raise ValueError("Quantity is too large.")
+
+            if unit_price > Decimal('9999999999999.99'):
+                raise ValueError("Unit price is too large.")
+
+            line_subtotal = (
+                quantity * unit_price
+            ).quantize(money_round, rounding=ROUND_HALF_UP)
+
+            line_vat = (
+                line_subtotal * vat_rate / Decimal('100')
+            ).quantize(money_round, rounding=ROUND_HALF_UP)
+
+            line_total = line_subtotal + line_vat
+
+            lines.append({
+                'description': description,
+                'quantity': quantity,
+                'unit_price': unit_price,
+                'vat_rate': vat_rate,
+                'subtotal': line_subtotal,
+                'vat': line_vat,
+                'total': line_total
+            })
+
+            subtotal_total += line_subtotal
+            vat_total += line_vat
+            invoice_total += line_total
+
+        # Start a fresh transaction for invoice saving
+        connection.commit()
+        connection.start_transaction()
+
+        cursor.execute("""
+            SELECT company_id
+            FROM companies
+            WHERE company_id = %s
+            FOR UPDATE
+        """, (company_id,))
+
+        cursor.fetchone()
+
+        cursor.execute("""
+            SELECT invoice_number
+            FROM sales_invoices
+            WHERE company_id = %s
+              AND invoice_number LIKE %s
+            ORDER BY sales_invoice_id DESC
+            LIMIT 1
+        """, (company_id, f"INV-{invoice_date.year}-%"))
+
+        last_invoice = cursor.fetchone()
+
+        if last_invoice:
+            last_number = int(
+                last_invoice['invoice_number'].split('-')[-1]
+            )
+            next_number = last_number + 1
+        else:
+            next_number = 1
+
+        invoice_number = (
+            f"INV-{invoice_date.year}-{next_number:06d}"
+        )
+
+        cursor.execute("""
+            INSERT INTO sales_invoices (
+                company_id,
+                customer_id,
+                invoice_number,
+                invoice_date,
+                due_date,
+                reference_number,
+                invoice_description,
+                subtotal,
+                vat_amount,
+                total_amount,
+                invoice_status,
+                created_by_user_id
+            )
+            VALUES (
+                %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, 'draft', %s
+            )
+        """, (
+            company_id,
+            customer_id,
+            invoice_number,
+            invoice_date,
+            due_date,
+            reference_number or None,
+            invoice_description or None,
+            subtotal_total,
+            vat_total,
+            invoice_total,
+            session['user_id']
+        ))
+
+        sales_invoice_id = cursor.lastrowid
+
+        for line in lines:
+            cursor.execute("""
+                INSERT INTO sales_invoice_lines (
+                    sales_invoice_id,
+                    company_id,
+                    line_description,
+                    quantity,
+                    unit_price,
+                    vat_rate,
+                    line_subtotal,
+                    vat_amount,
+                    line_total
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (
+                sales_invoice_id,
+                company_id,
+                line['description'],
+                line['quantity'],
+                line['unit_price'],
+                line['vat_rate'],
+                line['subtotal'],
+                line['vat'],
+                line['total']
+            ))
+
+        connection.commit()
+
+        flash(
+            f"Invoice {invoice_number} saved successfully as a draft.",
+            "success"
+        )
+
+        return redirect(url_for('create_sales_invoice'))
+
+    except (ValueError, InvalidOperation) as error:
+        connection.rollback()
+
+        flash(str(error), "error")
+
+        return render_template(
+            'create_sales_invoice.html',
+            customers=customers,
+            today=today,
+            selected_customer_id=request.args.get(
+                'customer_id', ''
+            )
+        )
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        cursor.close()
+        connection.close()
 
 
 # <Run Flask Application>
