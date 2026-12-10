@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Record Customer Receipt</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+    <main class="page-container">
+        <header class="page-header">
+            <div>
+                <p class="company-name">{{ customer.customer_code }} · {{ customer.customer_name }}</p>
+                <h1>Record Receipt</h1>
+            </div>
+            <a class="back-button" href="{{ url_for('view_customer', customer_id=customer_id) }}">Back to Customer</a>
+        </header>
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="message {{ category }}">{{ message }}</div>
+        {% endfor %}
+        <section class="filter-card">
+            {% if banks %}
+                <form method="post" class="filter-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <div class="form-group">
+                        <label for="bank_account_id">Bank account</label>
+                        <select id="bank_account_id" name="bank_account_id" required>
+                            <option value="">Select a bank account</option>
+                            {% for bank in banks %}
+                                <option value="{{ bank.bank_account_id }}">{{ bank.bank_name }} · {{ bank.account_suffix }} · {{ bank.account_code }} {{ bank.account_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="receipt_date">Date received</label>
+                        <input type="date" id="receipt_date" name="receipt_date" value="{{ today }}" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="amount">Amount received (R)</label>
+                        <input type="number" id="amount" name="amount" min="0.01" step="0.01" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="reference_number">Payment reference</label>
+                        <input type="text" id="reference_number" name="reference_number" maxlength="100" required>
+                    </div>
+                    <button type="submit" class="primary-button">Post Receipt</button>
+                </form>
+            {% else %}
+                <p>Link an active bank account to a bank ledger account before recording a receipt.</p>
+                <a href="{{ url_for('link_bank_ledger_accounts') }}">Link Bank Ledger Accounts</a>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

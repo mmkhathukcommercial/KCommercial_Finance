@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ 'VAT201 Review Worksheet' if worksheet else 'VAT Schedules' }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+{% macro entries(rows) %}
+    <div class="table-container">
+        <table>
+            <thead><tr>
+                <th scope="col">Date</th><th scope="col">Source</th><th scope="col">Reference</th>
+                <th scope="col">Description</th><th scope="col" class="amount">VAT movement (R)</th>
+                <th scope="col">Journal</th>
+            </tr></thead>
+            <tbody>
+                {% for row in rows %}
+                    <tr>
+                        <td>{{ row.entry_date }}</td><td>{{ row.source }}</td>
+                        <td>{{ row.reference or '—' }}</td><td>{{ row.description or '—' }}</td>
+                        <td class="amount">{{ "{:,.2f}".format(row.amount) }}</td>
+                        <td><a href="{{ url_for('view_journal', journal_entry_id=row.journal_entry_id) }}">{{ row.entry_number }}</a></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6">No entries in this period.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endmacro %}
+<main class="page-container">
+    <header class="page-header">
+        <div>
+            <p class="company-name">{{ company.trading_name or company.registered_name }}</p>
+            <h1>{{ 'VAT201 Review Worksheet' if worksheet else 'VAT Schedules' }}</h1>
+        </div>
+        {% if worksheet %}
+            <a class="back-button" href="{{ url_for('vat_schedules', date_from=date_from, date_to=date_to) }}">Back to VAT Schedules</a>
+        {% else %}
+            <a class="back-button" href="{{ url_for('business_owner_dashboard') }}">Back to Dashboard</a>
+        {% endif %}
+    </header>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="message {{ category }}">{{ message }}</div>
+    {% endfor %}
+    {% if saved %}
+        <section class="filter-card">
+            <h2>{{ 'Finalised review' if finalisation else 'Saved draft' }} #{{ saved.draft_id }}</h2>
+            {% if finalisation %}
+                <p>Finalised {{ finalisation.finalised_at }}</p>
+                <a class="primary-button" href="{{ url_for('vat201_review', draft_id=saved.draft_id, export='csv') }}">Download Review CSV</a>
+            {% endif %}
+            <p>{{ date_from }} to {{ date_to }} · Saved {{ saved.created_at }}</p>
+            <a class="back-button" href="{{ url_for('vat201_review', date_from=date_from, date_to=date_to) }}">Open Live Worksheet</a>
+        </section>
+    {% else %}
+    <section class="filter-card">
+        <form method="get" class="filter-form">
+            <div class="form-group"><label for="date_from">From date</label><input id="date_from" name="date_from" type="date" value="{{ date_from }}" required></div>
+            <div class="form-group"><label for="date_to">To date</label><input id="date_to" name="date_to" type="date" value="{{ date_to }}" required></div>
+            <button type="submit" class="primary-button">Apply</button>
+        </form>
+    </section>
+
+    {% endif %}
+
+    {% if worksheet %}
+        <section class="ledger-section">
+            <h2>Draft document totals</h2>
+            <p>Review these figures against the underlying transactions and confirm the VAT period before preparing a return.</p>
+            <dl>
+                <dt>Input VAT on linked documents</dt>
+                <dd>R{{ "{:,.2f}".format(worksheet.input_vat) }}</dd>
+                <dt>Output VAT on linked documents</dt>
+                <dd>R{{ "{:,.2f}".format(worksheet.output_vat) }}</dd>
+                <dt>Output less input on linked documents</dt>
+                <dd>{% if worksheet.document_difference is not none %}R{{ "{:,.2f}".format(worksheet.document_difference) }}{% else %}Unavailable for this range{% endif %}</dd>
+            </dl>
+            {% for warning in worksheet.warnings %}
+                <p class="message error">{{ warning }}</p>
+            {% endfor %}
+            {% if not saved and worksheet.document_difference is not none %}
+                <form method="post" action="{{ url_for('vat201_review', date_from=date_from, date_to=date_to) }}">
+                    <input type="hidden" name="csrf_token" value="{{ session.get('vat_draft_csrf', '') }}">
+                    <input type="hidden" name="snapshot_hash" value="{{ snapshot_hash }}">
+                    <button class="primary-button" type="submit">Save Review Draft</button>
+                </form>
+            {% endif %}
+        </section>
+    {% else %}
+        <section class="filter-card">
+            <a class="primary-button" href="{{ url_for('vat201_review', date_from=date_from, date_to=date_to) }}">Open VAT201 Review Worksheet</a>
+        </section>
+    {% endif %}
+    {% if worksheet %}
+        {% if saved %}
+            <section class="filter-card">
+                <h2>Review flagged entries</h2>
+                {% if finalisation %}
+                    {% for row in flagged %}
+                        <p><a href="{{ url_for('view_journal', journal_entry_id=row.journal_entry_id) }}">{{ row.entry_number }}</a>
+                        · Excluded after review: {{ row.exclusion_reason }}</p>
+                    {% else %}
+                        <p>No flagged entries for this review.</p>
+                    {% endfor %}
+                {% else %}
+                    <form method="post" action="{{ url_for('vat201_review', date_from=date_from, date_to=date_to) }}">
+                        <input type="hidden" name="csrf_token" value="{{ session.get('vat_draft_csrf', '') }}">
+                        <input type="hidden" name="action" value="finalise">
+                        <input type="hidden" name="draft_id" value="{{ saved.draft_id }}">
+                        {% for row in flagged %}
+                            <div class="form-group">
+                                <label for="exclusion-{{ loop.index0 }}">Reason to exclude {{ row.entry_number }} · {{ row.entry_date }} · R{{ "{:,.2f}".format(row.amount) }}</label>
+                                <p><a href="{{ url_for('view_journal', journal_entry_id=row.journal_entry_id) }}">View Journal</a></p>
+                                <textarea id="exclusion-{{ loop.index0 }}" name="exclusion_{{ loop.index0 }}" maxlength="250" required></textarea>
+                            </div>
+                        {% else %}
+                            <p>No flagged entries for this review.</p>
+                        {% endfor %}
+                        {% if flagged %}<p>If a flagged line belongs in the VAT totals, resolve it in the ledger and save a new draft before proceeding.</p>{% endif %}
+                        <label><input type="checkbox" name="confirm_review" value="1" required> I reviewed the figures, exclusions, and selected dates.</label>
+                        <button class="primary-button" type="submit">Finalise Review</button>
+                    </form>
+                {% endif %}
+            </section>
+        {% endif %}
+        <section class="filter-card">
+            <h2>Saved Review Drafts</h2>
+            <ul>
+                {% for draft in drafts %}
+                    <li><a href="{{ url_for('vat201_review', draft_id=draft.draft_id) }}">
+                        Draft #{{ draft.draft_id }} · {{ draft.period_start }} to {{ draft.period_end }}
+                    </a> · {{ draft.created_at }}</li>
+                {% else %}
+                    <li>No review drafts saved yet.</li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+    {% for account_code, schedule in schedules.items() %}
+        <section class="ledger-section">
+            <h2>{{ account_code }} · {{ schedule.title }}</h2>
+            <p>Document total R{{ "{:,.2f}".format(schedule.document_total) }}</p>
+            {{ entries(schedule.documents) }}
+            <details{% if worksheet and schedule.other %} open{% endif %}>
+                <summary>Other ledger entries · R{{ "{:,.2f}".format(schedule.other_total) }}</summary>
+                {{ entries(schedule.other) }}
+            </details>
+            <p>Total ledger movement R{{ "{:,.2f}".format(schedule.document_total + schedule.other_total) }}</p>
+        </section>
+    {% endfor %}
+</main>
+</body>
+</html>

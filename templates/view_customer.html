@@ -109,10 +109,12 @@
                     Customer Statement
                 </a>
 
-                <a href="{{ url_for('create_sales_invoice') }}?customer_id={{ customer.customer_id }}"
-                   class="btn btn-invoice">
-                    Create Customer Invoice
-                </a>
+                {% if customer.customer_status == 'active' %}
+                    <a href="{{ url_for('create_sales_invoice', customer_id=customer.customer_id) }}"
+                       class="btn btn-invoice">
+                        Create Invoice
+                    </a>
+                {% endif %}
 
             </div>
 
@@ -276,6 +278,13 @@
             <h2>Payment and Credit Details</h2>
 
             <div class="information-actions">
+
+                {% if customer.customer_status == 'active' %}
+                    <a href="{{ url_for('record_customer_receipt', customer_id=customer.customer_id) }}"
+                       class="btn btn-allocation">
+                        Record Receipt
+                    </a>
+                {% endif %}
 
                 <a href="{{ url_for('allocate_customer_payment', customer_id=customer.customer_id) }}"
                    class="btn btn-allocation">

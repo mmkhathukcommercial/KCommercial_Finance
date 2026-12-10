@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ 'Supplier Statement' if supplier else 'Supplier Ageing' }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+<main class="page-container">
+    <header class="page-header">
+        <div>
+            <p class="company-name">{{ company.trading_name or company.registered_name }}</p>
+            <h1>{{ 'Supplier Statement' if supplier else 'Supplier Ageing' }}</h1>
+        </div>
+        <a class="back-button" href="{{ url_for('supplier_accounts', _anchor='suppliers') }}">Back to Suppliers</a>
+    </header>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="message {{ category }}">{{ message }}</div>
+    {% endfor %}
+    <section class="filter-card">
+        <form method="get" class="filter-form">
+            <div class="form-group">
+                <label for="as_of">As of date</label>
+                <input type="date" id="as_of" name="as_of" value="{{ as_of }}" required>
+            </div>
+            <button type="submit" class="primary-button">Apply</button>
+        </form>
+    </section>
+
+    {% if supplier %}
+        <section class="ledger-section">
+            <h2>{{ supplier.supplier_name }}</h2>
+            <p>Outstanding R{{ "{:,.2f}".format(closing) }}</p>
+            <div class="table-container">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Date</th><th scope="col">Type</th><th scope="col">Reference</th>
+                        <th scope="col">Description</th><th scope="col" class="amount">Charge (R)</th>
+                        <th scope="col" class="amount">Payment / credit (R)</th>
+                        <th scope="col" class="amount">Balance (R)</th><th scope="col">Journal</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for item in activities %}
+                            <tr>
+                                <td>{{ item.activity_date }}</td><td>{{ ['Bill', 'Payment', 'Credit note'][item.kind] }}</td>
+                                <th scope="row">{{ item.reference }}</th><td>{{ item.description }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(item.increase) if item.increase else '—' }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(item.decrease) if item.decrease else '—' }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(item.balance) }}</td>
+                                <td><a href="{{ url_for('view_journal', journal_entry_id=item.journal_entry_id) }}">View Journal</a></td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="8">No activity through this date.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% else %}
+        <section class="ledger-section">
+            <p>Ageing uses the due date. Bills without one use the bill date.</p>
+            <div class="table-container">
+                <table>
+                    <thead><tr>
+                        <th scope="col">Supplier</th><th scope="col" class="amount">Current</th>
+                        <th scope="col" class="amount">1–30 days</th><th scope="col" class="amount">31–60 days</th>
+                        <th scope="col" class="amount">61–90 days</th><th scope="col" class="amount">91+ days</th>
+                        <th scope="col" class="amount">Total (R)</th>
+                    </tr></thead>
+                    <tbody>
+                        {% for row in ageing %}
+                            <tr>
+                                <th scope="row"><a href="{{ url_for('supplier_reports', supplier_id=row.supplier_id, as_of=as_of) }}">{{ row.supplier_name }}</a></th>
+                                {% for amount in row.buckets %}
+                                    <td class="amount">{{ "{:,.2f}".format(amount) }}</td>
+                                {% endfor %}
+                                <td class="amount">{{ "{:,.2f}".format(row.total) }}</td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="7">No suppliers yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot><tr>
+                        <th scope="row">Totals</th>
+                        {% for amount in totals %}
+                            <td class="amount">{{ "{:,.2f}".format(amount) }}</td>
+                        {% endfor %}
+                        <td class="amount">{{ "{:,.2f}".format(totals|sum) }}</td>
+                    </tr></tfoot>
+                </table>
+            </div>
+        </section>
+    {% endif %}
+</main>
+</body>
+</html>

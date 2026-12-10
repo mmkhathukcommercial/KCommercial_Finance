@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trial Balance | {{ company_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+    <main class="page-container">
+        <header class="page-header">
+            <div>
+                <p class="company-name">{{ company_name }}</p>
+                <h1>Trial Balance</h1>
+            </div>
+            <a href="{{ url_for('business_owner_dashboard') }}" class="back-button">
+                Back to Dashboard
+            </a>
+        </header>
+
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="message {{ category }}">{{ message }}</div>
+        {% endfor %}
+
+        <section class="filter-card">
+            <form method="get" action="{{ url_for('trial_balance') }}" class="filter-form">
+                <div class="form-group">
+                    <label for="as_of">As of date</label>
+                    <input type="date" id="as_of" name="as_of" value="{{ as_of }}" required>
+                </div>
+                <label>
+                    <input type="checkbox" name="show_zero" value="1" {% if show_zero %}checked{% endif %}>
+                    Show zero-balance accounts
+                </label>
+                <button type="submit" class="primary-button">Apply</button>
+            </form>
+        </section>
+
+        <section class="ledger-section">
+            <div class="section-heading">
+                <h2>Posted account balances</h2>
+                <p>Select an account to see its entries through {{ as_of }}.</p>
+                <p>Difference: R {{ "{:,.2f}".format(difference) }}</p>
+                {% if difference != 0 %}
+                    <p class="message error">Debit and credit balances do not agree.</p>
+                {% endif %}
+            </div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Account</th>
+                            <th scope="col">Type</th>
+                            <th scope="col" class="amount">Debit (R)</th>
+                            <th scope="col" class="amount">Credit (R)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for account in rows %}
+                            <tr>
+                                <th scope="row">
+                                    <a href="{{ url_for('general_ledger', account_id=account.account_id, date_to=as_of) }}">
+                                        {{ account.account_code }} · {{ account.account_name }}
+                                    </a>
+                                </th>
+                                <td>{{ account.account_type }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(account.debit_balance) if account.debit_balance else '—' }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(account.credit_balance) if account.credit_balance else '—' }}</td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="4" class="empty-message">No accounts match these filters.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th scope="row" colspan="2">Totals</th>
+                            <td class="amount">{{ "{:,.2f}".format(total_debit) }}</td>
+                            <td class="amount">{{ "{:,.2f}".format(total_credit) }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

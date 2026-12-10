@@ -1,3 +1,4 @@
 Flask
 mysql-connector-python
 python-dotenv
+pypdf>=6.21.4,<7

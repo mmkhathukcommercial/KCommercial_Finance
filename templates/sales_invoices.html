@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sales Invoices | {{ company.trading_name or company.registered_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+    <main class="page-container">
+        <header class="page-header">
+            <div>
+                <p class="company-name">{{ company.trading_name or company.registered_name }}</p>
+                <h1>Sales Invoices</h1>
+            </div>
+            <a class="back-button" href="{{ url_for('business_owner_dashboard') }}">Back to Dashboard</a>
+        </header>
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="message {{ category }}">{{ message }}</div>
+        {% endfor %}
+        <section class="ledger-section">
+            <div class="section-heading">
+                <a class="primary-button" href="{{ url_for('create_sales_invoice') }}">Create Invoice</a>
+            </div>
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Invoice</th>
+                            <th scope="col">Customer</th>
+                            <th scope="col">Invoice date</th>
+                            <th scope="col">Due date</th>
+                            <th scope="col" class="amount">Total (R)</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for invoice in invoices %}
+                            <tr>
+                                <th scope="row">{{ invoice.invoice_number }}</th>
+                                <td><a href="{{ url_for('customer_statement', customer_id=invoice.customer_id) }}">{{ invoice.customer_code }} · {{ invoice.customer_name }}</a></td>
+                                <td>{{ invoice.invoice_date.strftime('%d/%m/%Y') }}</td>
+                                <td>{{ invoice.due_date.strftime('%d/%m/%Y') if invoice.due_date else '—' }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(invoice.total_amount) }}</td>
+                                <td>{{ invoice.invoice_status|title }}</td>
+                                <td>
+                                    {% if invoice.invoice_status == 'draft' %}
+                                        <form method="post">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                            <input type="hidden" name="invoice_id" value="{{ invoice.sales_invoice_id }}">
+                                            <button class="primary-button" type="submit">Post Invoice</button>
+                                        </form>
+                                    {% elif invoice.journal_entry_id %}
+                                        <a href="{{ url_for('view_journal', journal_entry_id=invoice.journal_entry_id) }}">View Journal</a>
+                                        {% if invoice.invoice_status == 'posted' %}
+                                            <a href="{{ url_for('credit_sales_invoice', invoice_id=invoice.sales_invoice_id) }}">Create Credit Note</a>
+                                        {% endif %}
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="7" class="empty-message">No invoices yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

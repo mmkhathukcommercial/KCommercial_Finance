@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Accounting Periods | {{ company.trading_name or company.registered_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+    <main class="page-container">
+        <header class="page-header">
+            <div>
+                <p class="company-name">{{ company.trading_name or company.registered_name }}</p>
+                <h1>Accounting Periods</h1>
+            </div>
+            <a class="back-button" href="{{ url_for('business_owner_dashboard') }}">Back to Dashboard</a>
+        </header>
+
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="message {{ category }}">{{ message }}</div>
+        {% endfor %}
+
+        <section class="filter-card">
+            <h2>Lock a month</h2>
+            <p>Locking prevents journals and reversals from posting into the selected month.</p>
+            <form method="post" class="filter-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="company_id" value="{{ company.company_id }}">
+                <div class="form-group">
+                    <label for="period_month">Accounting month</label>
+                    <input type="month" id="period_month" name="period_month" value="{{ current_month }}" required>
+                </div>
+                <button class="primary-button" type="submit" name="action" value="lock">Lock Month</button>
+            </form>
+        </section>
+
+        <section class="ledger-section">
+            <div class="section-heading">
+                <h2>Locked months</h2>
+            </div>
+            {% for period in periods %}
+                <form method="post" class="filter-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="company_id" value="{{ company.company_id }}">
+                    <input type="hidden" name="period_month" value="{{ period.period_start.strftime('%Y-%m') }}">
+                    <p>{{ period.period_start.strftime('%B %Y') }} · Locked {{ period.locked_at.strftime('%d/%m/%Y %H:%M') }}</p>
+                    <button type="submit" class="back-button" name="action" value="reopen">Reopen Month</button>
+                </form>
+            {% else %}
+                <p>All months are open for posting.</p>
+            {% endfor %}
+        </section>
+    </main>
+</body>
+</html>

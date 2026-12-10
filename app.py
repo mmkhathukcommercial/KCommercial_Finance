@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
 from datetime import datetime, date, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import os
 import re
 import calendar
@@ -4610,6 +4610,443 @@ def add_chart_account():
     return redirect(url_for('chart_of_accounts'))
 
 
+# <Accounting Periods>
+
+def lock_accounting_company(cursor, company_id):
+    # Posting and period changes acquire this lock before journal rows.
+    cursor.execute(
+        """
+        SELECT company_id FROM companies WHERE company_id = %s FOR UPDATE
+        """,
+        (company_id,)
+    )
+    return cursor.fetchone() is not None
+
+
+def accounting_period_is_locked(cursor, company_id, entry_date):
+    # A locking read sees changes committed while this transaction waited.
+    cursor.execute(
+        """
+        SELECT period_start FROM accounting_period_locks
+        WHERE company_id = %s AND period_start = %s
+        FOR UPDATE
+        """,
+        (company_id, entry_date.replace(day=1))
+    )
+    return cursor.fetchone() is not None
+
+
+@app.route('/business-owner/accounting-periods', methods=['GET', 'POST'])
+def accounting_periods():
+    import secrets
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    user_id = session['user_id']
+    changing = request.method == 'POST'
+    if changing:
+        token = request.form.get('csrf_token', '')
+        expected = session.get('period_csrf', '')
+        if not expected or not secrets.compare_digest(expected.encode(), token.encode()):
+            flash('Refresh the Accounting Periods page and try again.', 'error')
+            return redirect(url_for('accounting_periods'))
+
+        action = request.form.get('action')
+        month = request.form.get('period_month', '')
+        try:
+            period_start = date.fromisoformat(f'{month}-01')
+            if month != period_start.isoformat()[:7] or period_start.year < 1000:
+                raise ValueError
+        except ValueError:
+            flash('Choose a valid accounting month.', 'error')
+            return redirect(url_for('accounting_periods'))
+
+        if action not in {'lock', 'reopen'}:
+            flash('Choose a valid period action.', 'error')
+            return redirect(url_for('accounting_periods'))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        if changing:
+            connection.start_transaction()
+        cursor = connection.cursor(dictionary=True)
+        company = get_active_business_company(cursor, user_id)
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        company_id = company['company_id']
+
+        if changing and (
+            request.form.get('company_id') != str(company_id)
+            or not lock_accounting_company(cursor, company_id)
+        ):
+            flash('The active business changed. Review the month and try again.', 'error')
+            return redirect(url_for('accounting_periods'))
+
+        cursor.execute(
+            """
+            SELECT 1
+            FROM user_company_roles AS ucr
+            INNER JOIN roles AS r ON r.role_id = ucr.role_id
+            INNER JOIN company_users AS cu
+                ON cu.company_id = ucr.company_id AND cu.user_id = ucr.user_id
+            WHERE ucr.company_id = %s AND ucr.user_id = %s
+            AND r.role_name = 'Business Owner' AND cu.membership_status = 'active'
+            LIMIT 1
+            """ + (' FOR UPDATE' if changing else ''),
+            (company_id, user_id)
+        )
+        if not cursor.fetchone():
+            flash('Only a Business Owner for this company can manage its periods.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        if changing:
+            locked = accounting_period_is_locked(cursor, company_id, period_start)
+            if action == 'lock' and not locked:
+                cursor.execute(
+                    """
+                    INSERT INTO accounting_period_locks
+                        (company_id, period_start, locked_by_user_id)
+                    VALUES (%s, %s, %s)
+                    """,
+                    (company_id, period_start, user_id)
+                )
+            elif action == 'reopen' and locked:
+                cursor.execute(
+                    """
+                    DELETE FROM accounting_period_locks
+                    WHERE company_id = %s AND period_start = %s
+                    """,
+                    (company_id, period_start)
+                )
+            else:
+                state = 'locked' if locked else 'open'
+                flash(f'{month} is already {state}.', 'success')
+                return redirect(url_for('accounting_periods'))
+
+            state = 'locked' if action == 'lock' else 'reopened'
+            cursor.execute(
+                """
+                INSERT INTO audit_logs (user_id, company_id, action, description)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (user_id, company_id, f'accounting_period_{state}', month)
+            )
+            connection.commit()
+            flash(f'Accounting period {month} {state}.', 'success')
+            return redirect(url_for('accounting_periods'))
+
+        cursor.execute(
+            """
+            SELECT period_start, locked_at
+            FROM accounting_period_locks
+            WHERE company_id = %s
+            ORDER BY period_start DESC
+            """,
+            (company_id,)
+        )
+        if 'period_csrf' not in session:
+            session['period_csrf'] = secrets.token_urlsafe(32)
+        return render_template(
+            'accounting_periods.html',
+            company=company,
+            periods=cursor.fetchall(),
+            csrf_token=session['period_csrf'],
+            current_month=date.today().strftime('%Y-%m')
+        )
+    except Error:
+        app.logger.exception('Accounting period operation failed')
+        flash('Unable to access Accounting Periods. Check that the database update has been applied.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+
+# <Trial Balance>
+
+@app.route('/business-owner/vat201-review', methods=['GET', 'POST'])
+def vat201_review():
+    return vat_schedules(review=True)
+
+
+@app.route('/business-owner/vat-schedules')
+def vat_schedules(review=False):
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    from vat_review_drafts import (
+        load_drafts, prepare_draft_save, render_saved_draft, save_draft, snapshot_payload
+    )
+
+    saving = review and request.method == 'POST'
+    if review and not prepare_draft_save(request, session):
+        flash('Refresh the VAT worksheet and try again.', 'error')
+        return redirect(url_for('vat201_review'))
+
+    today = date.today()
+    try:
+        start_date = date.fromisoformat(request.args.get('date_from') or today.replace(day=1).isoformat())
+        end_date = date.fromisoformat(request.args.get('date_to') or today.isoformat())
+        if start_date.year < 1000 or start_date > end_date:
+            raise ValueError
+    except ValueError:
+        flash('Enter a valid VAT schedule date range.', 'error')
+        return redirect(url_for('vat201_review' if review else 'vat_schedules'))
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        if saving:
+            connection.start_transaction(isolation_level='READ COMMITTED')
+        cursor = connection.cursor(dictionary=True)
+        company = get_active_business_company(cursor, session['user_id'])
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+        if saving and not lock_accounting_company(cursor, company_id):
+            flash('Business account not found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        draft_id = request.args.get('draft_id', type=int) if review and not saving else None
+        if draft_id is not None:
+            return render_saved_draft(cursor, company, draft_id)
+
+        cursor.execute(
+            """
+            SELECT a.account_code, je.journal_entry_id, je.entry_number, je.entry_date,
+                   je.reference_number AS journal_reference, je.description,
+                   jl.debit, jl.credit,
+                   b.invoice_reference AS bill_reference,
+                   cn.credit_reference,
+                   (SELECT MIN(si.invoice_number) FROM sales_invoices AS si
+                    WHERE si.company_id = je.company_id AND si.journal_entry_id = je.journal_entry_id
+                      AND si.invoice_status = 'posted') AS invoice_number
+            FROM journal_entries AS je
+            INNER JOIN journal_lines AS jl ON jl.journal_entry_id = je.journal_entry_id
+            INNER JOIN accounts AS a
+                ON a.company_id = je.company_id AND a.account_id = jl.account_id
+            LEFT JOIN supplier_bills AS b
+                ON b.company_id = je.company_id AND b.journal_entry_id = je.journal_entry_id
+            LEFT JOIN supplier_credit_notes AS cn
+                ON cn.company_id = je.company_id AND cn.journal_entry_id = je.journal_entry_id
+            WHERE je.company_id = %s AND je.entry_status = 'posted'
+              AND je.entry_date BETWEEN %s AND %s
+              AND a.account_code IN ('1300', '2100')
+            ORDER BY je.entry_date, je.journal_entry_id, jl.journal_line_id
+            """,
+            (company['company_id'], start_date, end_date)
+        )
+        schedules = build_vat_schedules(cursor.fetchall())
+        worksheet = None
+        drafts = []
+        snapshot_hash = None
+        if review:
+            cursor.execute(
+                """
+                SELECT vat_registered, vat_method, effective_date
+                FROM company_vat_settings WHERE company_id = %s
+                """,
+                (company['company_id'],)
+            )
+            worksheet = build_vat201_review(schedules, cursor.fetchone(), start_date)
+            if saving and request.form.get('action') == 'finalise':
+                from vat_review_finalisation import finalise_vat_review
+
+                draft_id = request.form.get('draft_id', type=int)
+                if not draft_id or draft_id < 1:
+                    flash('Choose a saved VAT draft to finalise.', 'error')
+                    return redirect(url_for('vat201_review'))
+                _, current_hash = snapshot_payload(company_id, start_date, end_date, schedules, worksheet)
+                return finalise_vat_review(
+                    connection, cursor, company_id, session['user_id'], draft_id,
+                    start_date, end_date, current_hash, worksheet, schedules, request.form
+                )
+            if saving:
+                return save_draft(
+                    connection, cursor, company_id, session['user_id'], start_date, end_date,
+                    schedules, worksheet, request.form.get('snapshot_hash', '')
+                )
+            drafts = load_drafts(cursor, company_id)
+            _, snapshot_hash = snapshot_payload(company_id, start_date, end_date, schedules, worksheet)
+
+        return render_template(
+            'vat_schedules.html', company=company, schedules=schedules,
+            date_from=start_date, date_to=end_date, worksheet=worksheet,
+            drafts=drafts, snapshot_hash=snapshot_hash, saved=None
+        )
+    except Error:
+        app.logger.exception('VAT schedules could not be loaded')
+        flash('Unable to load VAT schedules.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if saving and connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+
+def build_vat_schedules(rows):
+    zero = Decimal('0.00')
+    schedules = {
+        '1300': {'title': 'Input VAT', 'documents': [], 'other': [],
+                 'document_total': zero, 'other_total': zero},
+        '2100': {'title': 'Output VAT', 'documents': [], 'other': [],
+                 'document_total': zero, 'other_total': zero},
+    }
+    for row in rows:
+        code = row['account_code']
+        schedule = schedules[code]
+        debit, credit = row['debit'], row['credit']
+        amount = debit - credit if code == '1300' else credit - debit
+        if code == '1300' and row['bill_reference']:
+            source, reference = 'Supplier bill', row['bill_reference']
+        elif code == '1300' and row['credit_reference']:
+            source, reference = 'Supplier credit note', row['credit_reference']
+        elif code == '2100' and row['invoice_number']:
+            source, reference = 'Sales invoice', row['invoice_number']
+        else:
+            source, reference = None, row['journal_reference']
+        entry = dict(row, source=source or 'Other ledger entry', reference=reference, amount=amount)
+        if source:
+            schedule['documents'].append(entry)
+            schedule['document_total'] += amount
+        else:
+            schedule['other'].append(entry)
+            schedule['other_total'] += amount
+    return schedules
+
+
+def build_vat201_review(schedules, settings, start_date):
+    input_vat = schedules['1300']['document_total']
+    output_vat = schedules['2100']['document_total']
+    warnings = []
+    if not settings or settings['vat_registered'] != 'Yes' or settings['vat_method'] != 'invoice_basis':
+        warnings.append('The company needs invoice-basis VAT settings for this worksheet.')
+    elif settings['effective_date'] and start_date < settings['effective_date']:
+        warnings.append('The selected range starts before the configured VAT effective date.')
+
+    document_difference = output_vat - input_vat if not warnings else None
+    review_count = sum(len(schedule['other']) for schedule in schedules.values())
+    if review_count:
+        warnings.append(
+            f'{review_count} VAT ledger line(s) need review. They are shown below '
+            'and have been excluded from the document difference.'
+        )
+    return {
+        'input_vat': input_vat,
+        'output_vat': output_vat,
+        'document_difference': document_difference,
+        'warnings': warnings,
+    }
+
+
+@app.route('/business-owner/trial-balance')
+def trial_balance():
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+
+    if session.get('role') != 'Business Owner':
+        flash('You do not have permission to access this page.', 'error')
+        return redirect(url_for('login'))
+
+    try:
+        supplied_date = request.args.get('as_of')
+        as_of = date.fromisoformat(supplied_date) if supplied_date else date.today()
+    except ValueError:
+        flash('Please enter a valid trial balance date.', 'error')
+        return redirect(url_for('trial_balance'))
+
+    show_zero = request.args.get('show_zero') == '1'
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        company = get_active_business_company(cursor, session['user_id'])
+
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+        cursor.execute(
+            """
+            SELECT
+                a.account_id,
+                a.account_code,
+                a.account_name,
+                a.account_type,
+                COALESCE(t.net_balance, 0) AS net_balance
+            FROM accounts AS a
+            LEFT JOIN (
+                SELECT jl.account_id, SUM(jl.debit - jl.credit) AS net_balance
+                FROM journal_entries AS je
+                INNER JOIN journal_lines AS jl
+                    ON jl.journal_entry_id = je.journal_entry_id
+                WHERE je.company_id = %s
+                AND je.entry_status = 'posted'
+                AND je.entry_date <= %s
+                GROUP BY jl.account_id
+            ) AS t ON t.account_id = a.account_id
+            WHERE a.company_id = %s
+            ORDER BY a.account_code, a.account_id
+            """,
+            (company_id, as_of, company_id)
+        )
+
+        zero = Decimal('0.00')
+        rows = []
+        total_debit = zero
+        total_credit = zero
+
+        for account in cursor.fetchall():
+            net_balance = Decimal(str(account['net_balance']))
+            if not show_zero and net_balance == zero:
+                continue
+
+            account['debit_balance'] = max(net_balance, zero)
+            account['credit_balance'] = max(-net_balance, zero)
+            total_debit += account['debit_balance']
+            total_credit += account['credit_balance']
+            rows.append(account)
+
+        return render_template(
+            'trial_balance.html',
+            company_name=company['trading_name'] or company['registered_name'],
+            as_of=as_of.isoformat(),
+            show_zero=show_zero,
+            rows=rows,
+            total_debit=total_debit,
+            total_credit=total_credit,
+            difference=total_debit - total_credit
+        )
+
+    except Error:
+        app.logger.exception('Unable to load the Trial Balance')
+        flash('Unable to load the Trial Balance.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
 # <General Ledger>
 
 @app.route('/business-owner/general-ledger')
@@ -4696,13 +5133,16 @@ def general_ledger():
                 FROM accounts
                 WHERE account_id = %s
                 AND company_id = %s
-                AND account_status = 'active'
                 LIMIT 1
                 """,
                 (int(selected_account_id), company_id)
             )
 
             selected_account = cursor.fetchone()
+
+            # Historic drill-downs can reference accounts that are now inactive.
+            if selected_account and selected_account not in accounts:
+                accounts.append(selected_account)
 
         # Select the first active account if none was selected
         if not selected_account and accounts:
@@ -5574,6 +6014,38 @@ def view_bank_reconciliation(reconciliation_id):
         transactions = cursor.fetchall()
 
         matching_candidates = {}
+        categorisation_accounts = []
+        suggestions = {}
+
+        if (reconciliation['reconciliation_status'] == 'draft'
+                and any(row['match_status'] == 'unmatched' for row in transactions)):
+            cursor.execute(
+                """
+                SELECT account_id, account_code, account_name
+                FROM accounts
+                WHERE company_id = %s AND account_id <> %s AND account_status = 'active'
+                  AND account_type IN ('Income', 'Expense', 'Equity')
+                ORDER BY account_code
+                """,
+                (company_id, reconciliation['ledger_account_id'])
+            )
+            categorisation_accounts = cursor.fetchall()
+            accounts_by_name = {
+                account['account_name'].casefold(): account['account_id']
+                for account in categorisation_accounts
+            }
+            for row in transactions:
+                description = row['description'].casefold()
+                if row['withdrawal'] > 0 and any(
+                    term in description for term in ('bank fee', 'bank charge', 'service fee')
+                ):
+                    suggestion = accounts_by_name.get('bank charges')
+                elif row['deposit'] > 0 and 'capital contribution' in description:
+                    suggestion = accounts_by_name.get("owner's capital")
+                else:
+                    continue
+                if suggestion:
+                    suggestions[row['statement_transaction_id']] = suggestion
 
         if reconciliation['reconciliation_status'] == 'draft':
 
@@ -5645,11 +6117,17 @@ def view_bank_reconciliation(reconciliation_id):
                     transaction['statement_transaction_id']
                 ] = candidates
 
+        if reconciliation['reconciliation_status'] == 'draft' and 'bank_csv_csrf' not in session:
+            from secrets import token_urlsafe
+            session['bank_csv_csrf'] = token_urlsafe(32)
+
         return render_template(
             'view_bank_reconciliation.html',
             reconciliation=reconciliation,
             transactions=transactions,
-            matching_candidates=matching_candidates
+            matching_candidates=matching_candidates,
+            categorisation_accounts=categorisation_accounts,
+            suggestions=suggestions
         )
 
     except Error as e:
@@ -5663,6 +6141,444 @@ def view_bank_reconciliation(reconciliation_id):
 
         if connection and connection.is_connected():
             connection.close()
+
+
+@app.route('/business-owner/bank-reconciliation/<int:reconciliation_id>/transactions/<int:transaction_id>/post',methods=['POST']
+)
+def post_bank_statement_transaction(reconciliation_id, transaction_id):
+    from secrets import compare_digest
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    detail_url = url_for('view_bank_reconciliation', reconciliation_id=reconciliation_id)
+    expected = session.get('bank_csv_csrf', '')
+    token = request.form.get('csrf_token', '')
+    if not expected or not compare_digest(expected.encode(), token.encode()):
+        flash('Refresh the reconciliation page and try again.', 'error')
+        return redirect(detail_url)
+
+    account_id = request.form.get('offset_account_id', type=int)
+    if not account_id or account_id < 1:
+        flash('Select a ledger account to categorise this transaction.', 'error')
+        return redirect(detail_url)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        connection.start_transaction(isolation_level='READ COMMITTED')
+        cursor = connection.cursor(dictionary=True)
+        user_id = session['user_id']
+        company = get_active_business_company(cursor, user_id)
+        if not company or not lock_accounting_company(cursor, company['company_id']):
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        company_id = company['company_id']
+
+        cursor.execute(
+            """
+            SELECT ledger_account_id, reconciliation_status,
+                   statement_start_date, statement_end_date
+            FROM bank_reconciliations
+            WHERE reconciliation_id = %s AND company_id = %s
+            FOR UPDATE
+            """,
+            (reconciliation_id, company_id)
+        )
+        reconciliation = cursor.fetchone()
+        if not reconciliation or reconciliation['reconciliation_status'] != 'draft':
+            flash('Only draft reconciliations can post statement transactions.', 'error')
+            return redirect(detail_url)
+
+        cursor.execute(
+            """
+            SELECT transaction_date, description, reference_number,
+                   deposit, withdrawal, match_status, matched_journal_line_id
+            FROM bank_statement_transactions
+            WHERE statement_transaction_id = %s AND reconciliation_id = %s
+            FOR UPDATE
+            """,
+            (transaction_id, reconciliation_id)
+        )
+        transaction = cursor.fetchone()
+        if (not transaction or transaction['match_status'] != 'unmatched'
+                or transaction['matched_journal_line_id'] is not None):
+            flash('Only unmatched statement lines can be posted.', 'error')
+            return redirect(detail_url)
+
+        entry_date = transaction['transaction_date']
+        start_date = reconciliation['statement_start_date']
+        end_date = reconciliation['statement_end_date']
+        if not start_date <= entry_date <= end_date:
+            flash('The transaction date falls outside the statement period.', 'error')
+            return redirect(detail_url)
+        if accounting_period_is_locked(cursor, company_id, entry_date):
+            flash('This accounting period is locked. The statement line remains unmatched.', 'error')
+            return redirect(detail_url)
+
+        bank_id = reconciliation['ledger_account_id']
+        deposit, withdrawal = transaction['deposit'], transaction['withdrawal']
+        if not ((deposit > 0 and withdrawal == 0) or (withdrawal > 0 and deposit == 0)):
+            flash('The statement line needs either a deposit or a withdrawal.', 'error')
+            return redirect(detail_url)
+
+        cursor.execute(
+            """
+            SELECT account_id, account_type FROM accounts
+            WHERE company_id = %s AND account_status = 'active'
+              AND account_id IN (%s, %s)
+            FOR UPDATE
+            """,
+            (company_id, bank_id, account_id)
+        )
+        accounts = {row['account_id']: row['account_type'] for row in cursor.fetchall()}
+        if (bank_id not in accounts or account_id == bank_id
+                or accounts.get(account_id) not in {'Income', 'Expense', 'Equity'}):
+            flash('Choose an active income, expense or equity account for this company.', 'error')
+            return redirect(detail_url)
+
+        cursor.execute(
+            """
+            SELECT jl.journal_line_id
+            FROM journal_lines AS jl
+            INNER JOIN journal_entries AS je ON je.journal_entry_id = jl.journal_entry_id
+            WHERE je.company_id = %s AND je.entry_status = 'posted'
+              AND je.entry_date BETWEEN %s AND %s
+              AND jl.account_id = %s AND jl.debit = %s AND jl.credit = %s
+              AND NOT EXISTS (
+                  SELECT 1 FROM bank_statement_transactions AS bst
+                  WHERE bst.matched_journal_line_id = jl.journal_line_id
+              )
+            LIMIT 1
+            """,
+            (company_id, start_date, end_date, bank_id, deposit, withdrawal)
+        )
+        if cursor.fetchone():
+            flash('A possible posted match exists. Review it before creating another entry.', 'error')
+            return redirect(detail_url)
+
+        cursor.execute(
+            """
+            SELECT 1
+            FROM bank_statement_transactions AS bst
+            INNER JOIN bank_reconciliations AS br
+                ON br.reconciliation_id = bst.reconciliation_id
+            WHERE br.company_id = %s AND br.ledger_account_id = %s
+              AND bst.reconciliation_id <> %s
+              AND bst.match_status = 'matched'
+              AND bst.transaction_date = %s AND bst.description = %s
+              AND bst.reference_number <=> %s
+              AND bst.deposit = %s AND bst.withdrawal = %s
+            LIMIT 1
+            """,
+            (company_id, bank_id, reconciliation_id, entry_date, transaction['description'],
+             transaction['reference_number'], deposit, withdrawal)
+        )
+        if cursor.fetchone():
+            flash('An identical statement line is already matched in another reconciliation.', 'error')
+            return redirect(detail_url)
+
+        prefix = f'JRN-{entry_date.year}-'
+        cursor.execute(
+            """
+            SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(entry_number, '-', -1) AS UNSIGNED)), 0)
+                   + 1 AS next_number
+            FROM journal_entries WHERE company_id = %s AND entry_number LIKE %s
+            """,
+            (company_id, f'{prefix}%')
+        )
+        next_number = int(cursor.fetchone()['next_number'])
+        entry_number = f"{prefix}{next_number:06d}"
+        description = transaction['description']
+        cursor.execute(
+            """
+            INSERT INTO journal_entries (
+                company_id, entry_number, reference_number, entry_date,
+                description, entry_status, created_by_user_id
+            )
+            VALUES (%s, %s, %s, %s, %s, 'posted', %s)
+            """,
+            (company_id, entry_number, transaction['reference_number'], entry_date,
+             description, user_id)
+        )
+        journal_id = cursor.lastrowid
+        line_sql = """
+            INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
+            VALUES (%s, %s, %s, %s, %s)
+        """
+        cursor.execute(line_sql, (journal_id, bank_id, description, deposit, withdrawal))
+        bank_line_id = cursor.lastrowid
+        cursor.execute(line_sql, (journal_id, account_id, description, withdrawal, deposit))
+        cursor.execute(
+            """
+            UPDATE bank_statement_transactions
+            SET match_status = 'matched', matched_journal_line_id = %s
+            WHERE statement_transaction_id = %s AND reconciliation_id = %s
+            """,
+            (bank_line_id, transaction_id, reconciliation_id)
+        )
+        cursor.execute(
+            """
+            INSERT INTO audit_logs (user_id, company_id, action, description)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (user_id, company_id, 'bank_statement_transaction_posted',
+             f'Statement transaction {transaction_id} posted as {entry_number}.')
+        )
+        connection.commit()
+        flash(f'Journal {entry_number} posted and matched.', 'success')
+    except Error:
+        app.logger.exception('Bank statement posting failed')
+        flash('Unable to post the bank statement transaction.', 'error')
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+    return redirect(detail_url)
+
+
+@app.route('/business-owner/bank-reconciliation/<int:reconciliation_id>/complete', methods=['POST'])
+def complete_bank_reconciliation(reconciliation_id):
+    from secrets import compare_digest
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    detail_url = url_for('view_bank_reconciliation', reconciliation_id=reconciliation_id)
+    expected = session.get('bank_csv_csrf', '')
+    token = request.form.get('csrf_token', '')
+    if not expected or not compare_digest(expected.encode(), token.encode()):
+        flash('Refresh the reconciliation page and try again.', 'error')
+        return redirect(detail_url)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        connection.start_transaction(isolation_level='READ COMMITTED')
+        cursor = connection.cursor(dictionary=True)
+        user_id = session['user_id']
+        company = get_active_business_company(cursor, user_id)
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+        if not lock_accounting_company(cursor, company_id):
+            flash('Business account not found.', 'error')
+            return redirect(url_for('bank_reconciliation'))
+
+        cursor.execute(
+            """
+            SELECT ledger_account_id, statement_start_date, statement_end_date,
+                   statement_opening_balance, statement_closing_balance,
+                   reconciliation_status
+            FROM bank_reconciliations
+            WHERE reconciliation_id = %s AND company_id = %s
+            FOR UPDATE
+            """,
+            (reconciliation_id, company_id)
+        )
+        reconciliation = cursor.fetchone()
+        if not reconciliation:
+            flash('Reconciliation record not found.', 'error')
+            return redirect(url_for('bank_reconciliation'))
+        if reconciliation['reconciliation_status'] != 'draft':
+            flash('Only a draft reconciliation can be completed.', 'error')
+            return redirect(detail_url)
+
+        start_date = reconciliation['statement_start_date']
+        end_date = reconciliation['statement_end_date']
+        account_id = reconciliation['ledger_account_id']
+
+        cursor.execute(
+            """
+            SELECT
+                COALESCE(SUM(bst.deposit - bst.withdrawal), 0) AS movement,
+                COALESCE(SUM(CASE
+                    WHEN bst.match_status = 'matched'
+                     AND bst.transaction_date BETWEEN %s AND %s
+                     AND je.company_id = %s
+                     AND je.entry_status = 'posted'
+                     AND je.entry_date BETWEEN %s AND %s
+                     AND jl.account_id = %s
+                     AND jl.debit = bst.deposit
+                     AND jl.credit = bst.withdrawal
+                    THEN 0 ELSE 1 END), 0) AS unresolved
+            FROM bank_statement_transactions AS bst
+            LEFT JOIN journal_lines AS jl
+                ON jl.journal_line_id = bst.matched_journal_line_id
+            LEFT JOIN journal_entries AS je
+                ON je.journal_entry_id = jl.journal_entry_id
+            WHERE bst.reconciliation_id = %s
+            """,
+            (start_date, end_date, company_id, start_date, end_date, account_id, reconciliation_id)
+        )
+        totals = cursor.fetchone()
+        expected_closing = reconciliation['statement_opening_balance'] + totals['movement']
+        if expected_closing != reconciliation['statement_closing_balance']:
+            flash(
+                f'Statement opening balance plus its transactions gives R {expected_closing:,.2f}. '
+                'Check it against the entered statement closing balance.',
+                'error'
+            )
+            return redirect(detail_url)
+        if totals['unresolved']:
+            flash('Match all statement transactions to valid posted Bank entries before completing.', 'error')
+            return redirect(detail_url)
+
+        cursor.execute(
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN je.entry_date < %s
+                                  THEN jl.debit - jl.credit ELSE 0 END), 0) AS opening,
+                COALESCE(SUM(jl.debit - jl.credit), 0) AS closing
+            FROM journal_lines AS jl
+            INNER JOIN journal_entries AS je ON je.journal_entry_id = jl.journal_entry_id
+            WHERE je.company_id = %s AND jl.account_id = %s
+              AND je.entry_status = 'posted' AND je.entry_date <= %s
+            """,
+            (start_date, company_id, account_id, end_date)
+        )
+        ledger = cursor.fetchone()
+        cursor.execute(
+            """
+            UPDATE bank_reconciliations
+            SET reconciliation_status = 'completed', completed_at = CURRENT_TIMESTAMP,
+                ledger_opening_balance = %s, ledger_closing_balance = %s
+            WHERE reconciliation_id = %s AND company_id = %s
+            """,
+            (ledger['opening'], ledger['closing'], reconciliation_id, company_id)
+        )
+        cursor.execute(
+            """
+            INSERT INTO audit_logs (user_id, company_id, action, description)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (user_id, company_id, 'bank_reconciliation_completed', str(reconciliation_id))
+        )
+        connection.commit()
+        flash('Bank reconciliation completed.', 'success')
+    except Error:
+        app.logger.exception('Bank reconciliation completion failed')
+        flash('Unable to complete the bank reconciliation.', 'error')
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+    return redirect(detail_url)
+
+
+@app.route('/business-owner/bank-reconciliation/<int:reconciliation_id>/import-csv', methods=['POST'])
+def import_bank_statement_csv(reconciliation_id):
+    from secrets import compare_digest
+    from bank_statement_csv import MAX_CSV_BYTES, new_statement_rows
+    from bank_statement_formats import parse_statement_file
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    reconciliation_url = url_for('view_bank_reconciliation', reconciliation_id=reconciliation_id)
+    expected = session.get('bank_csv_csrf', '')
+    token = request.form.get('csrf_token', '')
+    if not expected or not compare_digest(expected.encode(), token.encode()):
+        flash('Refresh the reconciliation page and try again.', 'error')
+        return redirect(reconciliation_url)
+
+    upload = request.files.get('statement_csv')
+    extension = os.path.splitext(upload.filename or '')[1].lower().lstrip('.') if upload else ''
+    if extension not in {'csv', 'ofx', 'pdf'}:
+        flash('Choose a CSV, OFX or PDF bank statement file.', 'error')
+        return redirect(reconciliation_url)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        connection.start_transaction()
+        cursor = connection.cursor(dictionary=True)
+        company = get_active_business_company(cursor, session['user_id'])
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        cursor.execute(
+            """
+            SELECT statement_start_date, statement_end_date, reconciliation_status
+            FROM bank_reconciliations
+            WHERE reconciliation_id = %s AND company_id = %s
+            FOR UPDATE
+            """,
+            (reconciliation_id, company['company_id'])
+        )
+        reconciliation = cursor.fetchone()
+        if not reconciliation or reconciliation['reconciliation_status'] != 'draft':
+            flash('Choose a draft reconciliation for your company.', 'error')
+            return redirect(url_for('bank_reconciliation'))
+
+        rows = parse_statement_file(
+            upload.stream.read(MAX_CSV_BYTES + 1),
+            extension,
+            reconciliation['statement_start_date'],
+            reconciliation['statement_end_date']
+        )
+        cursor.execute(
+            """
+            SELECT transaction_date, description, reference_number, deposit, withdrawal
+            FROM bank_statement_transactions
+            WHERE reconciliation_id = %s
+            FOR UPDATE
+            """,
+            (reconciliation_id,)
+        )
+        existing = [
+            (row['transaction_date'], row['description'].strip(),
+             (row['reference_number'] or '').strip() or None,
+             row['deposit'], row['withdrawal'])
+            for row in cursor.fetchall()
+        ]
+        new_rows = new_statement_rows(rows, existing)
+        if new_rows:
+            cursor.executemany(
+                """
+                INSERT INTO bank_statement_transactions (
+                    reconciliation_id, transaction_date, description,
+                    reference_number, deposit, withdrawal
+                )
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                [(reconciliation_id, *row) for row in new_rows]
+            )
+        connection.commit()
+        flash(
+            f'Imported {len(new_rows)} statement line(s). '
+            f'Skipped {len(rows) - len(new_rows)} already present.',
+            'success'
+        )
+
+    except ValueError as error:
+        flash(str(error), 'error')
+    except Error:
+        app.logger.exception('Bank statement import failed')
+        flash('Unable to import the bank statement.', 'error')
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+    return redirect(reconciliation_url)
 
 
 @app.route('/business-owner/bank-reconciliation/<int:reconciliation_id>/add-transaction',methods=['POST'])
@@ -5702,6 +6618,7 @@ def add_bank_statement_transaction(reconciliation_id):
             FROM bank_reconciliations
             WHERE reconciliation_id = %s
             AND company_id = %s
+            FOR UPDATE
             """,
             (reconciliation_id, company_id)
         )
@@ -5939,6 +6856,7 @@ def match_bank_statement_transaction(
                     reconciliation_id=reconciliation_id
                 )
             )
+
 
         cursor.execute(
             """
@@ -7268,31 +8186,25 @@ def edit_journal(journal_entry_id):
 
 # <Post Journal>
 
-@app.route('/business-owner/journals/<int:journal_entry_id>/post',methods=['POST'])
+@app.route('/business-owner/journals/<int:journal_entry_id>/post', methods=['POST'])
 def post_journal(journal_entry_id):
-
     if 'user_id' not in session:
         return redirect(url_for('login'))
 
     if session.get('role') != 'Business Owner':
-        flash(
-            'You do not have permission to perform this action.',
-            'error'
-        )
+        flash('You do not have permission to perform this action.', 'error')
         return redirect(url_for('login'))
 
     connection = None
     cursor = None
+    journal_url = url_for('view_journal', journal_entry_id=journal_entry_id)
 
     try:
         connection = get_db_connection()
         connection.start_transaction()
-
         cursor = connection.cursor(dictionary=True)
 
-        company = get_active_business_company(
-            cursor, session['user_id']
-        )
+        company = get_active_business_company(cursor, session['user_id'])
 
         if not company:
             connection.rollback()
@@ -7301,15 +8213,21 @@ def post_journal(journal_entry_id):
 
         company_id = company['company_id']
 
+        if not lock_accounting_company(cursor, company_id):
+            connection.rollback()
+            flash('Business account not found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
         cursor.execute(
             """
             SELECT
                 journal_entry_id,
                 entry_number,
+                entry_date,
                 entry_status
             FROM journal_entries
             WHERE journal_entry_id = %s
-            AND company_id = %s
+              AND company_id = %s
             FOR UPDATE
             """,
             (journal_entry_id, company_id)
@@ -7325,92 +8243,63 @@ def post_journal(journal_entry_id):
         if journal['entry_status'] != 'draft':
             connection.rollback()
             flash('Only draft journals can be posted.', 'error')
-            return redirect(
-                url_for(
-                    'view_journal',
-                    journal_entry_id=journal_entry_id
-                )
+            return redirect(journal_url)
+
+        if accounting_period_is_locked(cursor, company_id, journal['entry_date']):
+            connection.rollback()
+            flash(
+                'This accounting period is locked. The journal is still a draft.',
+                'error'
             )
+            return redirect(journal_url)
 
         cursor.execute(
             """
             SELECT
                 COUNT(*) AS line_count,
-
-                COALESCE(SUM(jl.debit), 0)
-                    AS total_debit,
-
-                COALESCE(SUM(jl.credit), 0)
-                    AS total_credit,
-
+                COALESCE(SUM(jl.debit), 0) AS total_debit,
+                COALESCE(SUM(jl.credit), 0) AS total_credit,
                 SUM(
                     CASE
                         WHEN jl.debit IS NULL
-                        OR jl.credit IS NULL
-                        OR jl.debit < 0
-                        OR jl.credit < 0
-                        OR (jl.debit > 0 AND jl.credit > 0)
-                        OR (jl.debit = 0 AND jl.credit = 0)
+                          OR jl.credit IS NULL
+                          OR jl.debit < 0
+                          OR jl.credit < 0
+                          OR (jl.debit > 0 AND jl.credit > 0)
+                          OR (jl.debit = 0 AND jl.credit = 0)
                         THEN 1
                         ELSE 0
                     END
                 ) AS invalid_line_count,
-
                 SUM(
                     CASE
-                        WHEN a.account_id IS NULL
-                        THEN 1
+                        WHEN a.account_id IS NULL THEN 1
                         ELSE 0
                     END
                 ) AS invalid_account_count
-
-            FROM journal_lines jl
-
-            LEFT JOIN accounts a
+            FROM journal_lines AS jl
+            LEFT JOIN accounts AS a
                 ON a.account_id = jl.account_id
-                AND a.company_id = %s
-                AND a.account_status = 'active'
-
+               AND a.company_id = %s
+               AND a.account_status = 'active'
             WHERE jl.journal_entry_id = %s
             """,
             (company_id, journal_entry_id)
         )
 
         totals = cursor.fetchone()
-
-        total_debit = Decimal(
-            str(totals['total_debit'])
-        )
-
-        total_credit = Decimal(
-            str(totals['total_credit'])
-        )
+        total_debit = Decimal(str(totals['total_debit']))
+        total_credit = Decimal(str(totals['total_credit']))
 
         if totals['line_count'] < 2:
             connection.rollback()
-            flash(
-                'A journal must contain at least two lines.',
-                'error'
-            )
-            return redirect(
-                url_for(
-                    'view_journal',
-                    journal_entry_id=journal_entry_id
-                )
-            )
+            flash('A journal must contain at least two lines.', 'error')
+            return redirect(journal_url)
 
         if totals['invalid_line_count']:
             connection.rollback()
-            flash(
-                'The journal contains invalid debit or credit lines.',
-                'error'
-            )
-            return redirect(
-                url_for(
-                    'view_journal',
-                    journal_entry_id=journal_entry_id
-                )
-            )
+            flash('The journal contains invalid debit or credit lines.', 'error')
+            return redirect(journal_url)
 
         if totals['invalid_account_count']:
             connection.rollback()
@@ -7419,12 +8308,7 @@ def post_journal(journal_entry_id):
                 'to this business or is inactive.',
                 'error'
             )
-            return redirect(
-                url_for(
-                    'view_journal',
-                    journal_entry_id=journal_entry_id
-                )
-            )
+            return redirect(journal_url)
 
         if total_debit <= 0 or total_debit != total_credit:
             connection.rollback()
@@ -7433,20 +8317,15 @@ def post_journal(journal_entry_id):
                 'debits must equal total credits.',
                 'error'
             )
-            return redirect(
-                url_for(
-                    'view_journal',
-                    journal_entry_id=journal_entry_id
-                )
-            )
+            return redirect(journal_url)
 
         cursor.execute(
             """
             UPDATE journal_entries
             SET entry_status = 'posted'
             WHERE journal_entry_id = %s
-            AND company_id = %s
-            AND entry_status = 'draft'
+              AND company_id = %s
+              AND entry_status = 'draft'
             """,
             (journal_entry_id, company_id)
         )
@@ -7454,35 +8333,20 @@ def post_journal(journal_entry_id):
         if cursor.rowcount != 1:
             connection.rollback()
             flash(
-                'The journal could not be posted. '
-                'Please refresh and try again.',
+                'The journal could not be posted. Please refresh and try again.',
                 'error'
             )
-            return redirect(
-                url_for(
-                    'view_journal',
-                    journal_entry_id=journal_entry_id
-                )
-            )
+            return redirect(journal_url)
 
         connection.commit()
-
-        flash(
-            f'Journal {journal["entry_number"]} '
-            'has been posted successfully.',
-            'success'
-        )
+        flash(f'Journal {journal["entry_number"]} has been posted successfully.', 'success')
 
     except Error as e:
         if connection:
             connection.rollback()
 
         print('Post journal error:', e)
-
-        flash(
-            'Unable to post the journal.',
-            'error'
-        )
+        flash('Unable to post the journal.', 'error')
 
     finally:
         if cursor:
@@ -7491,12 +8355,8 @@ def post_journal(journal_entry_id):
         if connection and connection.is_connected():
             connection.close()
 
-    return redirect(
-        url_for(
-            'view_journal',
-            journal_entry_id=journal_entry_id
-        )
-    )
+    return redirect(journal_url)
+
 
 # <Reverse Journal>
 
@@ -7600,6 +8460,39 @@ def reverse_journal(journal_entry_id):
                 )
             )
 
+        cursor.execute(
+            """
+            SELECT customer_transaction_id FROM customer_transactions
+            WHERE company_id = %s AND journal_entry_id = %s
+            LIMIT 1
+            """,
+            (company_id, journal_entry_id)
+        )
+        if cursor.fetchone():
+            connection.rollback()
+            flash('Customer journals must be corrected through the customer workflow.', 'error')
+            return redirect(url_for('view_journal', journal_entry_id=journal_entry_id))
+
+        cursor.execute(
+            """
+            SELECT supplier_bill_id FROM supplier_bills
+            WHERE company_id = %s AND journal_entry_id = %s
+            UNION ALL
+            SELECT supplier_bill_id FROM supplier_payments
+            WHERE company_id = %s AND journal_entry_id = %s
+            UNION ALL
+            SELECT supplier_bill_id FROM supplier_credit_notes
+            WHERE company_id = %s AND journal_entry_id = %s
+            LIMIT 1
+            """,
+            (company_id, journal_entry_id, company_id, journal_entry_id,
+             company_id, journal_entry_id)
+        )
+        if cursor.fetchone():
+            connection.rollback()
+            flash('Supplier journals must be corrected through the supplier workflow.', 'error')
+            return redirect(url_for('view_journal', journal_entry_id=journal_entry_id))
+
         # Check whether this journal has already been reversed
 
         cursor.execute(
@@ -7654,6 +8547,11 @@ def reverse_journal(journal_entry_id):
                     journal_entry_id=journal_entry_id
                 )
             )
+
+        if accounting_period_is_locked(cursor, company_id, reversal_date):
+            connection.rollback()
+            flash('The reversal date is in a locked accounting period.', 'error')
+            return redirect(url_for('view_journal', journal_entry_id=journal_entry_id))
 
         if not reversal_reason:
             connection.rollback()
@@ -8496,6 +9394,8 @@ def edit_customer(customer_id):
 
     try:
         connection = get_db_connection()
+        if request.method == 'POST':
+            connection.start_transaction(isolation_level='READ COMMITTED')
         cursor = connection.cursor(dictionary=True)
 
         current_company = get_active_business_company(
@@ -9313,11 +10213,17 @@ def customer_age_analysis():
 
         cursor.execute("""
             SELECT
-                customer_id,
-                transaction_type,
-                SUM(credit_amount) AS total_amount
+                ct.customer_id,
+                ct.transaction_type,
+                SUM(GREATEST(ct.credit_amount - COALESCE((
+                    SELECT SUM(ca.allocated_amount)
+                    FROM customer_allocations AS ca
+                    WHERE ca.company_id = ct.company_id AND ca.customer_id = ct.customer_id
+                      AND ca.payment_transaction_id = ct.customer_transaction_id
+                      AND ca.allocation_status = 'active' AND ca.allocation_date <= %s
+                ), 0), 0)) AS total_amount
 
-            FROM customer_transactions
+            FROM customer_transactions AS ct
 
             WHERE company_id = %s
               AND transaction_status = 'posted'
@@ -9332,7 +10238,7 @@ def customer_age_analysis():
                 customer_id,
                 transaction_type
 
-        """, (company_id, report_date))
+        """, (report_date, company_id, report_date))
 
         credit_records = cursor.fetchall()
 
@@ -9419,6 +10325,207 @@ def customer_age_analysis():
         if connection and connection.is_connected():
             connection.close()
 
+@app.route('/business-owner/customers/<int:customer_id>/receipts/new', methods=['GET', 'POST'])
+def record_customer_receipt(customer_id):
+    from secrets import compare_digest, token_urlsafe
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    receipt_url = url_for('record_customer_receipt', customer_id=customer_id)
+    posting = request.method == 'POST'
+    if posting:
+        expected = session.get('customer_receipt_csrf', '')
+        token = request.form.get('csrf_token', '')
+        if not expected or not compare_digest(expected.encode(), token.encode()):
+            flash('Refresh the receipt page and try again.', 'error')
+            return redirect(receipt_url)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        if posting:
+            connection.start_transaction(isolation_level='READ COMMITTED')
+        cursor = connection.cursor(dictionary=True)
+        user_id = session['user_id']
+        company = get_active_business_company(cursor, user_id)
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        company_id = company['company_id']
+
+        if posting and not lock_accounting_company(cursor, company_id):
+            flash('Business account not found.', 'error')
+            return redirect(url_for('customers'))
+
+        cursor.execute(
+            """
+            SELECT customer_code, customer_status, control_account_id,
+                   COALESCE(NULLIF(trading_name, ''), NULLIF(registered_name, ''),
+                            CONCAT_WS(' ', first_name, last_name)) AS customer_name
+            FROM customers WHERE customer_id = %s AND company_id = %s
+            """ + (' FOR UPDATE' if posting else ''),
+            (customer_id, company_id)
+        )
+        customer = cursor.fetchone()
+        if not customer or customer['customer_status'] != 'active':
+            flash('Choose an active customer to record a receipt.', 'error')
+            return redirect(url_for('customers'))
+
+        cursor.execute(
+            """
+            SELECT b.bank_account_id, b.bank_name, RIGHT(b.account_number, 4) AS account_suffix,
+                   a.account_code, a.account_name, a.account_id
+            FROM company_bank_accounts AS b
+            INNER JOIN accounts AS a
+                ON a.company_id = b.company_id AND a.account_id = b.ledger_account_id
+            WHERE b.company_id = %s AND b.account_status = 'active'
+              AND a.account_status = 'active' AND a.account_type = 'Asset'
+              AND a.account_id <> %s
+            ORDER BY b.bank_name, b.bank_account_id
+            """ + (' FOR UPDATE' if posting else ''),
+            (company_id, customer['control_account_id'])
+        )
+        banks = cursor.fetchall()
+        if not posting:
+            if 'customer_receipt_csrf' not in session:
+                session['customer_receipt_csrf'] = token_urlsafe(32)
+            return render_template(
+                'record_customer_receipt.html', customer=customer, customer_id=customer_id,
+                banks=banks, today=date.today().isoformat(), csrf_token=session['customer_receipt_csrf']
+            )
+
+        bank_id = request.form.get('bank_account_id', type=int)
+        bank = next((row for row in banks if row['bank_account_id'] == bank_id), None)
+        if not bank:
+            raise ValueError('Choose an active bank account linked to the General Ledger.')
+        date_text = request.form.get('receipt_date', '')
+        try:
+            receipt_date = date.fromisoformat(date_text)
+            if date_text != receipt_date.isoformat() or receipt_date.year < 1000:
+                raise ValueError
+        except ValueError:
+            raise ValueError('Enter a valid receipt date.') from None
+        amount_text = request.form.get('amount', '').strip()
+        if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?', amount_text):
+            raise ValueError('Enter a positive receipt amount with up to two decimal places.')
+        amount = Decimal(amount_text)
+        if amount <= 0:
+            raise ValueError('Enter a positive receipt amount.')
+        reference = request.form.get('reference_number', '').strip()
+        if not reference or len(reference) > 100:
+            raise ValueError('Enter a payment reference of up to 100 characters.')
+
+        number = post_customer_receipt(
+            cursor, company_id, user_id, customer_id, customer['control_account_id'],
+            bank['account_id'], receipt_date, amount, reference
+        )
+        connection.commit()
+        flash(f'Receipt {number} posted. Select it below to allocate it to an invoice.', 'success')
+        return redirect(url_for('allocate_customer_payment', customer_id=customer_id))
+    except ValueError as error:
+        flash(str(error), 'error')
+        return redirect(receipt_url)
+    except Error:
+        app.logger.exception('Customer receipt operation failed')
+        flash('Unable to record the customer receipt.', 'error')
+        return redirect(url_for('view_customer', customer_id=customer_id))
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+
+def post_customer_receipt(cursor, company_id, user_id, customer_id, control_id,
+                          bank_ledger_id, receipt_date, amount, reference):
+    if accounting_period_is_locked(cursor, company_id, receipt_date):
+        raise ValueError('This accounting period is locked. The receipt was not posted.')
+
+    cursor.execute(
+        """
+        SELECT account_id FROM accounts
+        WHERE company_id = %s AND account_id = %s
+          AND account_status = 'active' AND account_type = 'Asset'
+        FOR UPDATE
+        """,
+        (company_id, control_id)
+    )
+    if not cursor.fetchone():
+        raise ValueError('The customer needs an active receivables control account.')
+
+    cursor.execute(
+        """
+        SELECT transaction_number FROM customer_transactions
+        WHERE company_id = %s AND customer_id = %s
+          AND transaction_type = 'receipt' AND transaction_status = 'posted'
+          AND reference_number = %s
+        LIMIT 1
+        """,
+        (company_id, customer_id, reference)
+    )
+    existing = cursor.fetchone()
+    if existing:
+        raise ValueError(f"A receipt already uses this reference: {existing['transaction_number']}.")
+
+    prefix = f'JRN-{receipt_date.year}-'
+    cursor.execute(
+        """
+        SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(entry_number, '-', -1) AS UNSIGNED)), 0)
+               + 1 AS next_number
+        FROM journal_entries WHERE company_id = %s AND entry_number LIKE %s
+        """,
+        (company_id, f'{prefix}%')
+    )
+    sequence = int(cursor.fetchone()['next_number'])
+    journal_number = f'{prefix}{sequence:06d}'
+    receipt_number = f'RCT-{receipt_date.year}-{sequence:06d}'
+    description = f'Customer receipt {receipt_number}'
+    cursor.execute(
+        """
+        INSERT INTO journal_entries (
+            company_id, entry_number, reference_number, entry_date,
+            description, entry_status, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, 'posted', %s)
+        """,
+        (company_id, journal_number, reference, receipt_date, description, user_id)
+    )
+    journal_id = cursor.lastrowid
+    cursor.executemany(
+        """
+        INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        [
+            (journal_id, bank_ledger_id, description, amount, 0),
+            (journal_id, control_id, description, 0, amount),
+        ]
+    )
+    cursor.execute(
+        """
+        INSERT INTO customer_transactions (
+            company_id, customer_id, transaction_number, transaction_type,
+            transaction_date, reference_number, description,
+            debit_amount, credit_amount, transaction_status, journal_entry_id, created_by_user_id
+        ) VALUES (%s, %s, %s, 'receipt', %s, %s, %s, 0, %s, 'posted', %s, %s)
+        """,
+        (company_id, customer_id, receipt_number, receipt_date, reference,
+         description, amount, journal_id, user_id)
+    )
+    cursor.execute(
+        """
+        INSERT INTO audit_logs (user_id, company_id, action, description)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (user_id, company_id, 'customer_receipt_posted',
+         f'Receipt {receipt_number} posted as {journal_number}.')
+    )
+    return receipt_number
+
+
 # <Allocate Customer Payments>
 
 @app.route(
@@ -9496,7 +10603,7 @@ def allocate_customer_payment(customer_id):
                     )
                 )
 
-            if allocated_amount <= Decimal('0.00'):
+            if not allocated_amount.is_finite() or not Decimal('0.00') < allocated_amount <= Decimal('9999999999999.99'):
                 flash('The allocation amount must be greater than zero.', 'error')
                 return redirect(
                     url_for(
@@ -9593,6 +10700,11 @@ def allocate_customer_payment(customer_id):
                         customer_id=customer_id
                     )
                 )
+
+            if allocation_date < max(receipt['transaction_date'], invoice['transaction_date']):
+                connection.rollback()
+                flash('The allocation date cannot be before the receipt or invoice date.', 'error')
+                return redirect(url_for('allocate_customer_payment', customer_id=customer_id))
 
             # Calculate receipt allocations already saved
 
@@ -9835,8 +10947,1207 @@ def allocate_customer_payment(customer_id):
         if connection and connection.is_connected():
             connection.close()
 
+@app.route('/business-owner/suppliers', methods=['GET', 'POST'])
+def supplier_accounts():
+    from secrets import compare_digest, token_urlsafe
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    posting = request.method == 'POST'
+    action = request.form.get('action') if posting else None
+    page_url = url_for('supplier_accounts', _anchor='purchases' if action == 'post_bill' else 'suppliers')
+    if posting:
+        expected = session.get('supplier_csrf', '')
+        token = request.form.get('csrf_token', '')
+        if not expected or not compare_digest(expected.encode(), token.encode()):
+            flash('Refresh the supplier page and try again.', 'error')
+            return redirect(page_url)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        if posting:
+            connection.start_transaction(isolation_level='READ COMMITTED')
+        cursor = connection.cursor(dictionary=True)
+        user_id = session['user_id']
+        company = get_active_business_company(cursor, user_id)
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        company_id = company['company_id']
+
+        if posting:
+            if not lock_accounting_company(cursor, company_id):
+                flash('Business account not found.', 'error')
+                return redirect(url_for('business_owner_dashboard'))
+
+            if action == 'add_supplier':
+                name = request.form.get('supplier_name', '').strip()
+                email = request.form.get('email', '').strip()
+                phone = request.form.get('phone', '').strip()
+                if not name or len(name) > 150 or len(email) > 150 or len(phone) > 40:
+                    raise ValueError('Enter a supplier name and check the contact fields.')
+                cursor.execute(
+                    'SELECT supplier_id FROM suppliers WHERE company_id = %s AND supplier_name = %s',
+                    (company_id, name)
+                )
+                if cursor.fetchone():
+                    raise ValueError('A supplier with this name already exists.')
+                cursor.execute(
+                    """
+                    INSERT INTO suppliers (company_id, supplier_name, email, phone)
+                    VALUES (%s, %s, %s, %s)
+                    """,
+                    (company_id, name, email or None, phone or None)
+                )
+                message = 'Supplier added.'
+            elif action == 'post_bill':
+                journal_number = post_supplier_bill(cursor, company_id, user_id, request.form)
+                message = f'Supplier bill posted as {journal_number}.'
+            else:
+                raise ValueError('Choose a supplier action.')
+
+            connection.commit()
+            flash(message, 'success')
+            return redirect(page_url)
+
+        cursor.execute(
+            """
+            SELECT s.supplier_id, s.supplier_name, s.supplier_status, s.email, s.phone,
+                   COALESCE(b.total_billed, 0) AS total_billed
+            FROM suppliers AS s
+            LEFT JOIN (
+                SELECT supplier_id, SUM(amount) AS total_billed
+                FROM supplier_bills WHERE company_id = %s GROUP BY supplier_id
+            ) AS b ON b.supplier_id = s.supplier_id
+            WHERE s.company_id = %s ORDER BY s.supplier_name
+            """,
+            (company_id, company_id)
+        )
+        suppliers = cursor.fetchall()
+        cursor.execute(
+            """
+            SELECT account_id, account_code, account_name FROM accounts
+            WHERE company_id = %s AND account_status = 'active' AND account_type = 'Expense'
+            ORDER BY account_code
+            """,
+            (company_id,)
+        )
+        expense_accounts = cursor.fetchall()
+        cursor.execute(
+            """
+            SELECT b.supplier_bill_id, b.invoice_reference, b.bill_date, b.due_date,
+                   b.amount, b.vat_amount, b.journal_entry_id, s.supplier_name, b.description,
+                   b.amount - COALESCE((
+                       SELECT SUM(p.amount) FROM supplier_payments AS p
+                       WHERE p.company_id = b.company_id AND p.supplier_bill_id = b.supplier_bill_id
+                   ), 0) - COALESCE((
+                       SELECT SUM(sc.amount) FROM supplier_credit_notes AS sc
+                       WHERE sc.company_id = b.company_id AND sc.supplier_bill_id = b.supplier_bill_id
+                   ), 0) AS outstanding
+            FROM supplier_bills AS b
+            INNER JOIN suppliers AS s
+                ON s.company_id = b.company_id AND s.supplier_id = b.supplier_id
+            WHERE b.company_id = %s
+            ORDER BY b.bill_date DESC, b.supplier_bill_id DESC
+            """,
+            (company_id,)
+        )
+        if 'supplier_csrf' not in session:
+            session['supplier_csrf'] = token_urlsafe(32)
+        return render_template(
+            'supplier_accounts.html', suppliers=suppliers, bills=cursor.fetchall(),
+            expense_accounts=expense_accounts, csrf_token=session['supplier_csrf'],
+            today=date.today().isoformat()
+        )
+    except ValueError as error:
+        flash(str(error), 'error')
+        return redirect(page_url)
+    except Error:
+        app.logger.exception('Supplier account operation failed')
+        flash('Unable to open or update Supplier Accounts.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+
+@app.route('/business-owner/suppliers/ageing')
+@app.route('/business-owner/suppliers/<int:supplier_id>/statement')
+def supplier_reports(supplier_id=None):
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    as_of = date.today()
+    date_text = request.args.get('as_of')
+    if date_text:
+        try:
+            as_of = date.fromisoformat(date_text)
+            if date_text != as_of.isoformat() or as_of.year < 1000:
+                raise ValueError
+        except ValueError:
+            flash('Enter a valid report date.', 'error')
+            return redirect(url_for('supplier_reports', supplier_id=supplier_id))
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        company = get_active_business_company(cursor, session['user_id'])
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        company_id = company['company_id']
+        cursor.execute(
+            """
+            SELECT supplier_id, supplier_name FROM suppliers
+            WHERE company_id = %s
+            """ + (' AND supplier_id = %s' if supplier_id is not None else '') +
+            ' ORDER BY supplier_name, supplier_id',
+            (company_id, supplier_id) if supplier_id is not None else (company_id,)
+        )
+        suppliers = cursor.fetchall()
+        if supplier_id is not None and not suppliers:
+            flash('Supplier not found for this company.', 'error')
+            return redirect(url_for('supplier_accounts'))
+
+        cursor.execute(
+            """
+            WITH bills AS (
+                SELECT supplier_id, supplier_bill_id, bill_date, due_date,
+                       invoice_reference, description, amount, journal_entry_id
+                FROM supplier_bills
+                WHERE company_id = %s AND bill_date <= %s
+                  AND (%s IS NULL OR supplier_id = %s)
+            )
+            SELECT supplier_id, supplier_bill_id, bill_date AS activity_date, due_date,
+                   invoice_reference AS reference, description, amount, journal_entry_id, 0 AS kind
+            FROM bills
+            UNION ALL
+            SELECT b.supplier_id, b.supplier_bill_id, p.payment_date, NULL,
+                   p.payment_reference, CONCAT('Payment for ', b.invoice_reference),
+                   p.amount, p.journal_entry_id, 1
+            FROM bills AS b
+            INNER JOIN supplier_payments AS p
+                ON p.company_id = %s AND p.supplier_bill_id = b.supplier_bill_id
+            WHERE p.payment_date <= %s
+            UNION ALL
+            SELECT b.supplier_id, b.supplier_bill_id, sc.credit_date, NULL,
+                   sc.credit_reference, sc.reason, sc.amount, sc.journal_entry_id, 2
+            FROM bills AS b
+            INNER JOIN supplier_credit_notes AS sc
+                ON sc.company_id = %s AND sc.supplier_bill_id = b.supplier_bill_id
+            WHERE sc.credit_date <= %s
+            ORDER BY activity_date, kind, journal_entry_id
+            """,
+            (company_id, as_of, supplier_id, supplier_id, company_id, as_of, company_id, as_of)
+        )
+        activities = cursor.fetchall()
+        ageing, totals = build_supplier_ageing(suppliers, activities, as_of)
+        zero = Decimal('0.00')
+        closing = zero
+        if supplier_id is not None:
+            for activity in activities:
+                activity['increase'] = activity['amount'] if activity['kind'] == 0 else zero
+                activity['decrease'] = zero if activity['kind'] == 0 else activity['amount']
+                closing += activity['increase'] - activity['decrease']
+                activity['balance'] = closing
+
+        return render_template(
+            'supplier_reports.html', company=company, as_of=as_of, supplier_id=supplier_id,
+            supplier=suppliers[0] if supplier_id is not None else None, activities=activities,
+            closing=closing, ageing=ageing, totals=totals
+        )
+    except Error:
+        app.logger.exception('Supplier report failed')
+        flash('Unable to generate the supplier report.', 'error')
+        return redirect(url_for('supplier_accounts'))
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+def build_supplier_ageing(suppliers, activities, as_of):
+    zero = Decimal('0.00')
+    bills = {}
+    applied = {}
+    for activity in activities:
+        bill_id = activity['supplier_bill_id']
+        if activity['kind'] == 0:
+            bills[bill_id] = activity
+        else:
+            applied[bill_id] = applied.get(bill_id, zero) + activity['amount']
+
+    ageing = {supplier['supplier_id']: dict(supplier, buckets=[zero] * 5, total=zero)
+              for supplier in suppliers}
+    totals = [zero] * 5
+    for bill_id, bill in bills.items():
+        outstanding = bill['amount'] - applied.get(bill_id, zero)
+        days = (as_of - (bill['due_date'] or bill['activity_date'])).days
+        bucket = sum(days > cutoff for cutoff in (0, 30, 60, 90))
+        supplier = ageing[bill['supplier_id']]
+        supplier['buckets'][bucket] += outstanding
+        supplier['total'] += outstanding
+        totals[bucket] += outstanding
+
+    return list(ageing.values()), totals
+
+
+@app.route('/business-owner/suppliers/bills/<int:bill_id>/payment', methods=['GET', 'POST'])
+def record_supplier_payment(bill_id):
+    from secrets import compare_digest, token_urlsafe
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    posting = request.method == 'POST'
+    payment_url = url_for('record_supplier_payment', bill_id=bill_id)
+    is_credit = posting and request.form.get('action') == 'credit'
+    if posting:
+        expected = session.get('supplier_csrf', '')
+        token = request.form.get('csrf_token', '')
+        if not expected or not compare_digest(expected.encode(), token.encode()):
+            flash('Refresh the payment page and try again.', 'error')
+            return redirect(payment_url)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        if posting:
+            connection.start_transaction(isolation_level='READ COMMITTED')
+        cursor = connection.cursor(dictionary=True)
+        user_id = session['user_id']
+        company = get_active_business_company(cursor, user_id)
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        company_id = company['company_id']
+        if posting and not lock_accounting_company(cursor, company_id):
+            return redirect(url_for('supplier_accounts'))
+
+        cursor.execute(
+            """
+            SELECT b.supplier_bill_id, b.supplier_id, b.invoice_reference, b.bill_date, b.amount, b.vat_amount,
+                   b.journal_entry_id, s.supplier_name
+            FROM supplier_bills AS b
+            INNER JOIN suppliers AS s ON s.company_id = b.company_id AND s.supplier_id = b.supplier_id
+            WHERE b.company_id = %s AND b.supplier_bill_id = %s
+            """ + (' FOR UPDATE' if posting else ''),
+            (company_id, bill_id)
+        )
+        bill = cursor.fetchone()
+        if not bill:
+            flash('Supplier bill not found for this company.', 'error')
+            return redirect(url_for('supplier_accounts'))
+
+        cursor.execute(
+            """
+            SELECT payment_date, payment_reference, amount, journal_entry_id
+            FROM supplier_payments WHERE company_id = %s AND supplier_bill_id = %s
+            ORDER BY payment_date, supplier_payment_id
+            """,
+            (company_id, bill_id)
+        )
+        payments = cursor.fetchall()
+        cursor.execute(
+            """
+            SELECT credit_date, credit_reference, reason, amount, vat_amount, journal_entry_id
+            FROM supplier_credit_notes WHERE company_id = %s AND supplier_bill_id = %s
+            ORDER BY credit_date, supplier_credit_note_id
+            """,
+            (company_id, bill_id)
+        )
+        credits = cursor.fetchall()
+        outstanding = bill['amount'] - sum(
+            (entry['amount'] for entry in payments + credits), Decimal('0.00')
+        )
+
+        if is_credit:
+            date_text = request.form.get('credit_date', '')
+            try:
+                credit_date = date.fromisoformat(date_text)
+                if date_text != credit_date.isoformat() or credit_date < bill['bill_date']:
+                    raise ValueError
+            except ValueError:
+                raise ValueError('Enter a credit date on or after the bill date.') from None
+
+            amount_text = request.form.get('amount', '').strip()
+            if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?', amount_text):
+                raise ValueError('Enter a credit amount with up to two decimal places.')
+            amount = Decimal(amount_text)
+            if not 0 < amount <= outstanding:
+                raise ValueError('Enter a positive credit no larger than the outstanding balance.')
+
+            reference = request.form.get('credit_reference', '').strip()
+            reason = request.form.get('reason', '').strip()
+            if not reference or len(reference) > 100 or not reason or len(reason) > 120:
+                raise ValueError('Enter a credit reference of up to 100 characters and a reason of up to 120 characters.')
+
+            vat = read_supplier_input_vat(request.form, amount)
+            credited_vat = sum((credit['vat_amount'] for credit in credits), Decimal('0.00'))
+            credited_net = sum((credit['amount'] - credit['vat_amount'] for credit in credits), Decimal('0.00'))
+            if vat > bill['vat_amount'] - credited_vat:
+                raise ValueError('Credit VAT exceeds the input VAT remaining on the original bill.')
+            if amount - vat > bill['amount'] - bill['vat_amount'] - credited_net:
+                raise ValueError('The credit excluding VAT exceeds the original bill’s remaining net amount.')
+            journal_number = post_supplier_credit_note(
+                cursor, company_id, user_id, bill, credit_date, amount, reference, reason, vat
+            )
+            connection.commit()
+            flash(f'Credit note posted as {journal_number} and applied to the bill.', 'success')
+            return redirect(payment_url)
+
+        cursor.execute(
+            """
+            SELECT b.bank_account_id, b.bank_name, RIGHT(b.account_number, 4) AS account_suffix,
+                   a.account_id, a.account_code
+            FROM company_bank_accounts AS b
+            INNER JOIN accounts AS a
+                ON a.company_id = b.company_id AND a.account_id = b.ledger_account_id
+            WHERE b.company_id = %s AND b.account_status = 'active'
+              AND a.account_status = 'active' AND a.account_type = 'Asset'
+            ORDER BY b.bank_name, b.bank_account_id
+            """ + (' FOR UPDATE' if posting else ''),
+            (company_id,)
+        )
+        banks = cursor.fetchall()
+        if not posting:
+            if 'supplier_csrf' not in session:
+                session['supplier_csrf'] = token_urlsafe(32)
+            return render_template(
+                'record_supplier_payment.html', bill=bill, outstanding=outstanding, payments=payments, credits=credits,
+                banks=banks, payment_date=max(date.today(), bill['bill_date']).isoformat(),
+                csrf_token=session['supplier_csrf']
+            )
+
+        bank_id = request.form.get('bank_account_id', type=int)
+        bank = next((row for row in banks if row['bank_account_id'] == bank_id), None)
+        if not bank:
+            raise ValueError('Select an active bank account linked to the General Ledger.')
+
+        date_text = request.form.get('payment_date', '')
+        try:
+            payment_date = date.fromisoformat(date_text)
+            if date_text != payment_date.isoformat() or payment_date < bill['bill_date']:
+                raise ValueError
+        except ValueError:
+            raise ValueError('Enter a payment date on or after the bill date.') from None
+
+        amount_text = request.form.get('amount', '').strip()
+        if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?', amount_text):
+            raise ValueError('Enter a payment amount with up to two decimal places.')
+        amount = Decimal(amount_text)
+        if not 0 < amount <= outstanding:
+            raise ValueError('Enter a positive payment no larger than the outstanding balance.')
+
+        reference = request.form.get('payment_reference', '').strip()
+        if not reference or len(reference) > 100:
+            raise ValueError('Enter a payment reference of up to 100 characters.')
+        journal_number = post_supplier_payment(
+            cursor, company_id, user_id, bill, bank, payment_date, amount, reference
+        )
+        connection.commit()
+        flash(f'Payment posted as {journal_number} and applied to the bill.', 'success')
+        return redirect(payment_url)
+    except ValueError as error:
+        flash(str(error), 'error')
+        return redirect(payment_url)
+    except Error:
+        app.logger.exception('Supplier bill settlement operation failed')
+        flash('Unable to update the supplier bill.', 'error')
+        return redirect(url_for('supplier_accounts'))
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+
+def post_supplier_credit_note(cursor, company_id, user_id, bill, credit_date, amount, reference, reason, vat):
+    if accounting_period_is_locked(cursor, company_id, credit_date):
+        raise ValueError('This accounting period is locked. The credit note was not posted.')
+    if vat:
+        check_supplier_invoice_basis_vat(cursor, company_id, credit_date)
+
+    cursor.execute(
+        """
+        SELECT sc.supplier_credit_note_id
+        FROM supplier_credit_notes AS sc
+        INNER JOIN supplier_bills AS b
+            ON b.company_id = sc.company_id AND b.supplier_bill_id = sc.supplier_bill_id
+        WHERE sc.company_id = %s AND b.supplier_id = %s AND sc.credit_reference = %s
+        LIMIT 1
+        """,
+        (company_id, bill['supplier_id'], reference)
+    )
+    if cursor.fetchone():
+        raise ValueError('This supplier credit reference has already been posted.')
+
+    cursor.execute(
+        """
+        SELECT jl.account_id, jl.debit, jl.credit, a.account_code, a.account_type, a.account_status
+        FROM journal_entries AS je
+        INNER JOIN journal_lines AS jl ON jl.journal_entry_id = je.journal_entry_id
+        INNER JOIN accounts AS a ON a.account_id = jl.account_id AND a.company_id = je.company_id
+        WHERE je.company_id = %s AND je.journal_entry_id = %s AND je.entry_status = 'posted'
+        FOR UPDATE
+        """,
+        (company_id, bill['journal_entry_id'])
+    )
+    lines = cursor.fetchall()
+    original_amount = bill['amount']
+    original_vat = bill['vat_amount']
+    expense = next((line for line in lines if line['account_type'] == 'Expense'
+                    and line['debit'] == original_amount - original_vat and line['credit'] == 0), None)
+    payable = next((line for line in lines if line['account_type'] == 'Liability'
+                    and line['credit'] == original_amount and line['debit'] == 0), None)
+    input_vat = next((line for line in lines if line['account_type'] == 'Asset'
+                      and line['account_code'] == '1300'
+                      and line['debit'] == original_vat and line['credit'] == 0), None)
+    if (len(lines) != (3 if original_vat else 2) or not expense or not payable
+            or (original_vat and not input_vat)
+            or any(line['account_status'] != 'active' for line in lines)):
+        raise ValueError('The original bill needs valid postings to active expense, payable and applicable VAT accounts.')
+
+    prefix = f'JRN-{credit_date.year}-'
+    cursor.execute(
+        """
+        SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(entry_number, '-', -1) AS UNSIGNED)), 0)
+               + 1 AS next_number
+        FROM journal_entries WHERE company_id = %s AND entry_number LIKE %s
+        """,
+        (company_id, f'{prefix}%')
+    )
+    journal_number = f"{prefix}{int(cursor.fetchone()['next_number']):06d}"
+    description = f"Supplier credit for bill {bill['invoice_reference']}: {reason}"
+    cursor.execute(
+        """
+        INSERT INTO journal_entries (
+            company_id, entry_number, reference_number, entry_date, description,
+            entry_status, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, 'posted', %s)
+        """,
+        (company_id, journal_number, reference, credit_date, description, user_id)
+    )
+    journal_id = cursor.lastrowid
+    credit_lines = [
+        (journal_id, payable['account_id'], description, amount, 0),
+        (journal_id, expense['account_id'], description, 0, amount - vat),
+    ]
+    if vat:
+        credit_lines.append((journal_id, input_vat['account_id'], description, 0, vat))
+
+    cursor.executemany(
+        """
+        INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        credit_lines
+    )
+    cursor.execute(
+        """
+        INSERT INTO supplier_credit_notes (
+            company_id, supplier_bill_id, credit_reference, credit_date,
+            reason, amount, vat_amount, journal_entry_id, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (company_id, bill['supplier_bill_id'], reference, credit_date, reason, amount, vat,
+         journal_id, user_id)
+    )
+    cursor.execute(
+        """
+        INSERT INTO audit_logs (user_id, company_id, action, description)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (user_id, company_id, 'supplier_credit_note_posted', f'{description} ({journal_number}).')
+    )
+    return journal_number
+
+
+def post_supplier_payment(cursor, company_id, user_id, bill, bank, payment_date, amount, reference):
+    if accounting_period_is_locked(cursor, company_id, payment_date):
+        raise ValueError('This accounting period is locked. The payment was not posted.')
+
+    cursor.execute(
+        """
+        SELECT supplier_payment_id FROM supplier_payments
+        WHERE company_id = %s AND bank_account_id = %s AND payment_reference = %s
+        """,
+        (company_id, bank['bank_account_id'], reference)
+    )
+    if cursor.fetchone():
+        raise ValueError('A supplier payment already uses this reference on the selected bank account.')
+
+    cursor.execute(
+        """
+        SELECT jl.account_id
+        FROM journal_entries AS je
+        INNER JOIN journal_lines AS jl ON jl.journal_entry_id = je.journal_entry_id
+        INNER JOIN accounts AS a ON a.account_id = jl.account_id AND a.company_id = je.company_id
+        WHERE je.company_id = %s AND je.journal_entry_id = %s AND je.entry_status = 'posted'
+          AND jl.debit = 0 AND jl.credit = %s
+          AND a.account_type = 'Liability' AND a.account_status = 'active'
+        FOR UPDATE
+        """,
+        (company_id, bill['journal_entry_id'], bill['amount'])
+    )
+    payable_lines = cursor.fetchall()
+    if len(payable_lines) != 1:
+        raise ValueError('The original bill needs one valid posting to an active payable account.')
+
+    prefix = f'JRN-{payment_date.year}-'
+    cursor.execute(
+        """
+        SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(entry_number, '-', -1) AS UNSIGNED)), 0)
+               + 1 AS next_number
+        FROM journal_entries WHERE company_id = %s AND entry_number LIKE %s
+        """,
+        (company_id, f'{prefix}%')
+    )
+    journal_number = f"{prefix}{int(cursor.fetchone()['next_number']):06d}"
+    description = f"Supplier payment for bill {bill['invoice_reference']}"
+    cursor.execute(
+        """
+        INSERT INTO journal_entries (
+            company_id, entry_number, reference_number, entry_date, description,
+            entry_status, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, 'posted', %s)
+        """,
+        (company_id, journal_number, reference, payment_date, description, user_id)
+    )
+    journal_id = cursor.lastrowid
+    cursor.executemany(
+        """
+        INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        [
+            (journal_id, payable_lines[0]['account_id'], description, amount, 0),
+            (journal_id, bank['account_id'], description, 0, amount),
+        ]
+    )
+    cursor.execute(
+        """
+        INSERT INTO supplier_payments (
+            company_id, supplier_bill_id, bank_account_id, payment_reference,
+            payment_date, amount, journal_entry_id, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (company_id, bill['supplier_bill_id'], bank['bank_account_id'], reference,
+         payment_date, amount, journal_id, user_id)
+    )
+    cursor.execute(
+        """
+        INSERT INTO audit_logs (user_id, company_id, action, description)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (user_id, company_id, 'supplier_payment_posted', f'{description} posted as {journal_number}.')
+    )
+    return journal_number
+
+
+def read_supplier_input_vat(form, gross):
+    text = form.get('vat_amount', '').strip() or '0'
+    if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?', text):
+        raise ValueError('Enter input VAT as a non-negative amount with up to two decimal places.')
+    vat = Decimal(text)
+    if vat >= gross:
+        raise ValueError('Input VAT must be less than the total including VAT.')
+    if vat and form.get('vat_document_confirmed') != '1':
+        raise ValueError('Confirm the supplier document and eligible input VAT amount.')
+    return vat
+
+
+def check_supplier_invoice_basis_vat(cursor, company_id, entry_date):
+    cursor.execute(
+        """
+        SELECT vat_registered, vat_method, effective_date
+        FROM company_vat_settings WHERE company_id = %s
+        FOR UPDATE
+        """,
+        (company_id,)
+    )
+    settings = cursor.fetchone()
+    if (not settings or settings['vat_registered'] != 'Yes'
+            or settings['vat_method'] != 'invoice_basis'
+            or (settings['effective_date'] and entry_date < settings['effective_date'])):
+        raise ValueError('Input VAT requires active invoice-basis VAT settings for this date.')
+
+
+def post_supplier_bill(cursor, company_id, user_id, form):
+    supplier_id = form.get('supplier_id', type=int)
+    expense_id = form.get('expense_id', type=int)
+    reference = form.get('invoice_reference', '').strip()
+    description = form.get('description', '').strip()
+    if not supplier_id or not expense_id or not reference or len(reference) > 100:
+        raise ValueError('Select a supplier and expense account and enter a supplier invoice reference.')
+    if not description or len(description) > 255:
+        raise ValueError('Enter a bill description of up to 255 characters.')
+
+    try:
+        bill_text = form.get('bill_date', '')
+        due_text = form.get('due_date', '')
+        bill_date = date.fromisoformat(bill_text)
+        due_date = date.fromisoformat(due_text) if due_text else None
+        if bill_date.year < 1000 or bill_text != bill_date.isoformat():
+            raise ValueError
+        if due_date and (due_date < bill_date or due_text != due_date.isoformat()):
+            raise ValueError
+    except ValueError:
+        raise ValueError('Use a valid bill date and a due date on or after it.') from None
+
+    amount_text = form.get('amount', '').strip()
+    if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?', amount_text):
+        raise ValueError('Enter a positive bill amount with up to two decimal places.')
+    amount = Decimal(amount_text)
+    if amount <= 0:
+        raise ValueError('Enter a positive bill amount.')
+    if accounting_period_is_locked(cursor, company_id, bill_date):
+        raise ValueError('This accounting period is locked. The bill was not posted.')
+
+    vat = read_supplier_input_vat(form, amount)
+    if vat:
+        check_supplier_invoice_basis_vat(cursor, company_id, bill_date)
+
+    cursor.execute(
+        """
+        SELECT supplier_id FROM suppliers
+        WHERE company_id = %s AND supplier_id = %s AND supplier_status = 'active'
+        FOR UPDATE
+        """,
+        (company_id, supplier_id)
+    )
+    if not cursor.fetchone():
+        raise ValueError('Choose an active supplier for this company.')
+    cursor.execute(
+        """
+        SELECT supplier_bill_id FROM supplier_bills
+        WHERE company_id = %s AND supplier_id = %s AND invoice_reference = %s
+        """,
+        (company_id, supplier_id, reference)
+    )
+    if cursor.fetchone():
+        raise ValueError('This supplier invoice reference has already been posted.')
+
+    cursor.execute(
+        """
+        SELECT account_id, account_code, account_type FROM accounts
+        WHERE company_id = %s AND account_status = 'active'
+          AND (account_id = %s OR account_code IN ('2000', '1300'))
+        FOR UPDATE
+        """,
+        (company_id, expense_id)
+    )
+    accounts = cursor.fetchall()
+    if not any(row['account_id'] == expense_id and row['account_type'] == 'Expense' for row in accounts):
+        raise ValueError('Choose an active expense account for this company.')
+    payable = next((row for row in accounts
+                    if row['account_code'] == '2000' and row['account_type'] == 'Liability'), None)
+    if not payable:
+        raise ValueError('An active Accounts Payable liability account 2000 is required.')
+
+    input_vat = next((row for row in accounts
+                      if row['account_code'] == '1300' and row['account_type'] == 'Asset'), None)
+    if vat and not input_vat:
+        raise ValueError('An active VAT Input asset account 1300 is required.')
+
+    prefix = f'JRN-{bill_date.year}-'
+    cursor.execute(
+        """
+        SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(entry_number, '-', -1) AS UNSIGNED)), 0)
+               + 1 AS next_number
+        FROM journal_entries WHERE company_id = %s AND entry_number LIKE %s
+        """,
+        (company_id, f'{prefix}%')
+    )
+    journal_number = f"{prefix}{int(cursor.fetchone()['next_number']):06d}"
+    cursor.execute(
+        """
+        INSERT INTO journal_entries (
+            company_id, entry_number, reference_number, entry_date, description,
+            entry_status, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, 'posted', %s)
+        """,
+        (company_id, journal_number, reference, bill_date, description, user_id)
+    )
+    journal_id = cursor.lastrowid
+    bill_lines = [
+        (journal_id, expense_id, description, amount - vat, 0),
+        (journal_id, payable['account_id'], description, 0, amount),
+    ]
+    if vat:
+        bill_lines.append((journal_id, input_vat['account_id'], description, vat, 0))
+
+    cursor.executemany(
+        """
+        INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        bill_lines
+    )
+    cursor.execute(
+        """
+        INSERT INTO supplier_bills (
+            company_id, supplier_id, invoice_reference, bill_date, due_date, description,
+            amount, vat_amount, journal_entry_id, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (company_id, supplier_id, reference, bill_date, due_date, description,
+         amount, vat, journal_id, user_id)
+    )
+    cursor.execute(
+        """
+        INSERT INTO audit_logs (user_id, company_id, action, description)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (user_id, company_id, 'supplier_bill_posted', f'Supplier bill {reference} posted as {journal_number}.')
+    )
+    return journal_number
+
+
 # <Sales Invoice>
 
+
+
+@app.route('/business-owner/sales-invoices', methods=['GET', 'POST'])
+def sales_invoices():
+    from secrets import compare_digest, token_urlsafe
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    posting = request.method == 'POST'
+    list_url = url_for('sales_invoices')
+    if posting:
+        token = request.form.get('csrf_token', '')
+        expected = session.get('sales_invoice_csrf', '')
+        if not expected or not compare_digest(expected.encode(), token.encode()):
+            flash('Refresh the Sales Invoices page and try again.', 'error')
+            return redirect(list_url)
+        invoice_id = request.form.get('invoice_id', type=int)
+        if not invoice_id or invoice_id < 1:
+            flash('Choose an invoice to post.', 'error')
+            return redirect(list_url)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        if posting:
+            connection.start_transaction(isolation_level='READ COMMITTED')
+        cursor = connection.cursor(dictionary=True)
+        user_id = session['user_id']
+        company = get_active_business_company(cursor, user_id)
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        company_id = company['company_id']
+
+        if posting:
+            if not lock_accounting_company(cursor, company_id):
+                flash('Business account not found.', 'error')
+                return redirect(list_url)
+            post_sales_invoice(cursor, company_id, user_id, invoice_id)
+            connection.commit()
+            flash('Invoice posted to the customer account and General Ledger.', 'success')
+            return redirect(list_url)
+
+        cursor.execute(
+            """
+            SELECT si.sales_invoice_id, si.invoice_number, si.invoice_date, si.due_date,
+                   si.total_amount, si.invoice_status, si.journal_entry_id, si.customer_id,
+                   c.customer_code,
+                   COALESCE(NULLIF(c.trading_name, ''), NULLIF(c.registered_name, ''),
+                            CONCAT_WS(' ', c.first_name, c.last_name)) AS customer_name
+            FROM sales_invoices AS si
+            INNER JOIN customers AS c
+                ON c.company_id = si.company_id AND c.customer_id = si.customer_id
+            WHERE si.company_id = %s
+            ORDER BY si.invoice_date DESC, si.sales_invoice_id DESC
+            """,
+            (company_id,)
+        )
+        if 'sales_invoice_csrf' not in session:
+            session['sales_invoice_csrf'] = token_urlsafe(32)
+        return render_template(
+            'sales_invoices.html', company=company, invoices=cursor.fetchall(),
+            csrf_token=session['sales_invoice_csrf']
+        )
+    except ValueError as error:
+        flash(str(error), 'error')
+        return redirect(list_url)
+    except Error:
+        app.logger.exception('Sales invoice operation failed')
+        flash('Unable to process the sales invoice.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+
+def post_sales_invoice(cursor, company_id, user_id, invoice_id):
+    cursor.execute(
+        """
+        SELECT si.*, c.control_account_id, c.customer_status
+        FROM sales_invoices AS si
+        INNER JOIN customers AS c
+            ON c.company_id = si.company_id AND c.customer_id = si.customer_id
+        WHERE si.sales_invoice_id = %s AND si.company_id = %s
+        FOR UPDATE
+        """,
+        (invoice_id, company_id)
+    )
+    invoice = cursor.fetchone()
+    if not invoice:
+        raise ValueError('Sales invoice not found for this company.')
+    if (invoice['invoice_status'] != 'draft' or invoice['journal_entry_id'] is not None
+            or invoice['customer_transaction_id'] is not None):
+        raise ValueError('Only an unposted draft invoice can be posted.')
+    if invoice['customer_status'] != 'active':
+        raise ValueError('The invoice customer must be active before posting.')
+
+    invoice_date = invoice['invoice_date']
+    if accounting_period_is_locked(cursor, company_id, invoice_date):
+        raise ValueError('This accounting period is locked. The invoice is still a draft.')
+
+    subtotal, vat, total = (invoice[key] for key in ('subtotal', 'vat_amount', 'total_amount'))
+    if subtotal <= 0 or vat < 0 or total != subtotal + vat:
+        raise ValueError('The invoice totals must be positive and balanced.')
+    if vat > 0:
+        cursor.execute(
+            """
+            SELECT vat_registered, vat_method, effective_date
+            FROM company_vat_settings WHERE company_id = %s
+            FOR UPDATE
+            """,
+            (company_id,)
+        )
+        settings = cursor.fetchone()
+        if (not settings or settings['vat_registered'] != 'Yes'
+                or settings['vat_method'] != 'invoice_basis'
+                or (settings['effective_date'] and invoice_date < settings['effective_date'])):
+            raise ValueError('VAT invoices require active invoice-basis VAT settings for this date.')
+
+    control_account_id = invoice['control_account_id']
+    cursor.execute(
+        """
+        SELECT account_id, account_code, account_type
+        FROM accounts
+        WHERE company_id = %s AND account_status = 'active'
+          AND (account_id = %s OR account_code IN ('4000', '2100'))
+        FOR UPDATE
+        """,
+        (company_id, control_account_id)
+    )
+    accounts = cursor.fetchall()
+    control = next((row for row in accounts if row['account_id'] == control_account_id), None)
+    revenue = next((row for row in accounts if row['account_code'] == '4000'), None)
+    output_vat = next((row for row in accounts if row['account_code'] == '2100'), None)
+    if (not control or control['account_type'] != 'Asset'
+            or not revenue or revenue['account_type'] != 'Income'):
+        raise ValueError('The customer needs an active receivables account and sales income account 4000.')
+    if vat > 0 and (not output_vat or output_vat['account_type'] != 'Liability'):
+        raise ValueError('VAT invoices require an active VAT Output liability account 2100.')
+
+    prefix = f'JRN-{invoice_date.year}-'
+    cursor.execute(
+        """
+        SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(entry_number, '-', -1) AS UNSIGNED)), 0)
+               + 1 AS next_number
+        FROM journal_entries WHERE company_id = %s AND entry_number LIKE %s
+        """,
+        (company_id, f'{prefix}%')
+    )
+    sequence = int(cursor.fetchone()['next_number'])
+    journal_number = f'{prefix}{sequence:06d}'
+    number = invoice['invoice_number']
+    description = f'Sales invoice {number}'
+    cursor.execute(
+        """
+        INSERT INTO journal_entries (
+            company_id, entry_number, reference_number, entry_date,
+            description, entry_status, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, 'posted', %s)
+        """,
+        (company_id, journal_number, number, invoice_date, description, user_id)
+    )
+    journal_id = cursor.lastrowid
+    lines = [
+        (journal_id, control_account_id, description, total, 0),
+        (journal_id, revenue['account_id'], description, 0, subtotal),
+    ]
+    if vat > 0:
+        lines.append((journal_id, output_vat['account_id'], description, 0, vat))
+    cursor.executemany(
+        """
+        INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        lines
+    )
+    cursor.execute(
+        """
+        INSERT INTO customer_transactions (
+            company_id, customer_id, transaction_number, transaction_type,
+            transaction_date, due_date, reference_number, description,
+            debit_amount, credit_amount, transaction_status, journal_entry_id, created_by_user_id
+        ) VALUES (%s, %s, %s, 'invoice', %s, %s, %s, %s, %s, 0, 'posted', %s, %s)
+        """,
+        (company_id, invoice['customer_id'], number, invoice_date, invoice['due_date'],
+         invoice['reference_number'] or number, description, total, journal_id, user_id)
+    )
+    transaction_id = cursor.lastrowid
+    cursor.execute(
+        """
+        UPDATE sales_invoices
+        SET invoice_status = 'posted', journal_entry_id = %s, customer_transaction_id = %s
+        WHERE sales_invoice_id = %s AND company_id = %s
+        """,
+        (journal_id, transaction_id, invoice_id, company_id)
+    )
+    cursor.execute(
+        """
+        INSERT INTO audit_logs (user_id, company_id, action, description)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (user_id, company_id, 'sales_invoice_posted', f'Invoice {number} posted as {journal_number}.')
+    )
+
+
+@app.route('/business-owner/sales-invoices/<int:invoice_id>/credit-note', methods=['GET', 'POST'])
+def credit_sales_invoice(invoice_id):
+    from secrets import compare_digest, token_urlsafe
+
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    posting = request.method == 'POST'
+    list_url = url_for('sales_invoices')
+    detail_url = url_for('credit_sales_invoice', invoice_id=invoice_id)
+    if posting:
+        expected = session.get('credit_note_csrf', '')
+        token = request.form.get('csrf_token', '')
+        if not expected or not compare_digest(expected.encode(), token.encode()):
+            flash('Refresh the credit note page and try again.', 'error')
+            return redirect(detail_url)
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        if posting:
+            connection.start_transaction(isolation_level='READ COMMITTED')
+        cursor = connection.cursor(dictionary=True)
+        user_id = session['user_id']
+        company = get_active_business_company(cursor, user_id)
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+        company_id = company['company_id']
+        if posting and not lock_accounting_company(cursor, company_id):
+            return redirect(list_url)
+
+        cursor.execute(
+            """
+            SELECT si.invoice_number, si.invoice_date, si.customer_id, si.vat_amount,
+                   si.journal_entry_id, ct.customer_transaction_id, ct.debit_amount
+            FROM sales_invoices AS si
+            INNER JOIN customer_transactions AS ct
+                ON ct.customer_transaction_id = si.customer_transaction_id
+               AND ct.company_id = si.company_id AND ct.customer_id = si.customer_id
+               AND ct.journal_entry_id = si.journal_entry_id
+            WHERE si.sales_invoice_id = %s AND si.company_id = %s
+              AND si.invoice_status = 'posted'
+              AND ct.transaction_type = 'invoice' AND ct.transaction_status = 'posted'
+            """ + (' FOR UPDATE' if posting else ''),
+            (invoice_id, company_id)
+        )
+        invoice = cursor.fetchone()
+        if not invoice:
+            flash('Choose a posted invoice for this company.', 'error')
+            return redirect(list_url)
+
+        cursor.execute(
+            """
+            SELECT COALESCE(SUM(allocated_amount), 0) AS allocated
+            FROM customer_allocations
+            WHERE company_id = %s AND customer_id = %s AND invoice_transaction_id = %s
+              AND allocation_status = 'active'
+            """,
+            (company_id, invoice['customer_id'], invoice['customer_transaction_id'])
+        )
+        outstanding = invoice['debit_amount'] - cursor.fetchone()['allocated']
+        if not posting:
+            if 'credit_note_csrf' not in session:
+                session['credit_note_csrf'] = token_urlsafe(32)
+            return render_template(
+                'credit_sales_invoice.html', invoice=invoice, outstanding=outstanding,
+                csrf_token=session['credit_note_csrf'],
+                credit_date=max(date.today(), invoice['invoice_date']).isoformat()
+            )
+
+        if invoice['vat_amount'] != 0:
+            raise ValueError('This workflow currently supports invoices with no VAT amount.')
+        date_text = request.form.get('credit_date', '')
+        try:
+            credit_date = date.fromisoformat(date_text)
+            if date_text != credit_date.isoformat() or credit_date < invoice['invoice_date']:
+                raise ValueError
+        except ValueError:
+            raise ValueError('Enter a credit date on or after the invoice date.') from None
+        amount_text = request.form.get('amount', '').strip()
+        if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?', amount_text):
+            raise ValueError('Enter an amount with up to two decimal places.')
+        amount = Decimal(amount_text)
+        if not 0 < amount <= outstanding:
+            raise ValueError('Enter a positive credit no larger than the invoice outstanding amount.')
+        reference = request.form.get('reference', '').strip()
+        reason = request.form.get('reason', '').strip()
+        if not reference or len(reference) > 100 or not reason or len(reason) > 120:
+            raise ValueError('Enter a reference of up to 100 characters and a reason of up to 120 characters.')
+
+        credit_number = post_invoice_credit_note(
+            cursor, company_id, user_id, invoice, credit_date, amount, reference, reason
+        )
+        connection.commit()
+        flash(f'Credit note {credit_number} posted and applied to the invoice.', 'success')
+        return redirect(list_url)
+    except ValueError as error:
+        flash(str(error), 'error')
+        return redirect(detail_url)
+    except Error:
+        app.logger.exception('Sales credit note operation failed')
+        flash('Unable to process the credit note.', 'error')
+        return redirect(list_url)
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            if connection.in_transaction:
+                connection.rollback()
+            connection.close()
+
+
+def post_invoice_credit_note(cursor, company_id, user_id, invoice, credit_date,
+                             amount, reference, reason):
+    if accounting_period_is_locked(cursor, company_id, credit_date):
+        raise ValueError('This accounting period is locked. The credit note was not posted.')
+
+    customer_id = invoice['customer_id']
+    cursor.execute(
+        """
+        SELECT transaction_number FROM customer_transactions
+        WHERE company_id = %s AND customer_id = %s
+          AND transaction_type = 'credit_note' AND reference_number = %s
+        LIMIT 1
+        """,
+        (company_id, customer_id, reference)
+    )
+    if cursor.fetchone():
+        raise ValueError('A credit note already uses this customer reference.')
+
+    cursor.execute(
+        """
+        SELECT jl.account_id, jl.debit, jl.credit, a.account_type, a.account_status
+        FROM journal_lines AS jl
+        INNER JOIN journal_entries AS je
+            ON je.journal_entry_id = jl.journal_entry_id AND je.company_id = %s
+        INNER JOIN accounts AS a
+            ON a.account_id = jl.account_id AND a.company_id = je.company_id
+        WHERE jl.journal_entry_id = %s AND je.entry_status = 'posted'
+        FOR UPDATE
+        """,
+        (company_id, invoice['journal_entry_id'])
+    )
+    lines = cursor.fetchall()
+    gross = invoice['debit_amount']
+    receivables = next((line for line in lines if line['account_type'] == 'Asset'
+                        and line['debit'] == gross and line['credit'] == 0), None)
+    revenue = next((line for line in lines if line['account_type'] == 'Income'
+                    and line['credit'] == gross and line['debit'] == 0), None)
+    if (len(lines) != 2 or not receivables or not revenue
+            or any(line['account_status'] != 'active' for line in lines)):
+        raise ValueError('The invoice needs a valid two-line posting with active revenue and receivables accounts.')
+
+    prefix = f'JRN-{credit_date.year}-'
+    cursor.execute(
+        """
+        SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(entry_number, '-', -1) AS UNSIGNED)), 0)
+               + 1 AS next_number
+        FROM journal_entries WHERE company_id = %s AND entry_number LIKE %s
+        """,
+        (company_id, f'{prefix}%')
+    )
+    sequence = int(cursor.fetchone()['next_number'])
+    journal_number = f'{prefix}{sequence:06d}'
+    credit_number = f'CRN-{credit_date.year}-{sequence:06d}'
+    description = f"Credit note {credit_number} for {invoice['invoice_number']}: {reason}"
+    cursor.execute(
+        """
+        INSERT INTO journal_entries (
+            company_id, entry_number, reference_number, entry_date, description,
+            entry_status, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, 'posted', %s)
+        """,
+        (company_id, journal_number, reference, credit_date, description, user_id)
+    )
+    journal_id = cursor.lastrowid
+    cursor.executemany(
+        """
+        INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
+        VALUES (%s, %s, %s, %s, %s)
+        """,
+        [
+            (journal_id, revenue['account_id'], description, amount, 0),
+            (journal_id, receivables['account_id'], description, 0, amount),
+        ]
+    )
+    cursor.execute(
+        """
+        INSERT INTO customer_transactions (
+            company_id, customer_id, transaction_number, transaction_type,
+            transaction_date, reference_number, description, debit_amount, credit_amount,
+            transaction_status, journal_entry_id, created_by_user_id
+        ) VALUES (%s, %s, %s, 'credit_note', %s, %s, %s, 0, %s, 'posted', %s, %s)
+        """,
+        (company_id, customer_id, credit_number, credit_date, reference, description,
+         amount, journal_id, user_id)
+    )
+    credit_id = cursor.lastrowid
+    cursor.execute(
+        """
+        INSERT INTO customer_allocations (
+            company_id, customer_id, payment_transaction_id, invoice_transaction_id,
+            allocated_amount, allocation_date, allocation_status, created_by_user_id
+        ) VALUES (%s, %s, %s, %s, %s, %s, 'active', %s)
+        """,
+        (company_id, customer_id, credit_id, invoice['customer_transaction_id'],
+         amount, credit_date, user_id)
+    )
+    cursor.execute(
+        """
+        INSERT INTO audit_logs (user_id, company_id, action, description)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (user_id, company_id, 'customer_credit_note_posted', description)
+    )
+    return credit_number
 
 
 @app.route('/business-owner/create-sales-invoice', methods=['GET', 'POST'])
@@ -10130,7 +12441,7 @@ def create_sales_invoice():
             "success"
         )
 
-        return redirect(url_for('create_sales_invoice'))
+        return redirect(url_for('sales_invoices'))
 
     except (ValueError, InvalidOperation) as error:
         connection.rollback()

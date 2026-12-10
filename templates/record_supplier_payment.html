@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Supplier Bill Activity</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+<main class="page-container">
+    <header class="page-header">
+        <div>
+            <p class="company-name">{{ bill.supplier_name }} · {{ bill.invoice_reference }}</p>
+            <h1>Supplier Bill Activity</h1>
+        </div>
+        <a class="back-button" href="{{ url_for('supplier_accounts', _anchor='purchases') }}">Back to Purchases</a>
+    </header>
+
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="message {{ category }}">{{ message }}</div>
+    {% endfor %}
+
+    <section class="filter-card">
+        <h2>Outstanding R{{ "{:,.2f}".format(outstanding) }}</h2>
+        {% if outstanding > 0 and banks %}
+            <p>Record a bank payment already made for this bill.</p>
+            <form method="post" class="filter-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="form-group">
+                    <label for="bank_account_id">Bank account</label>
+                    <select id="bank_account_id" name="bank_account_id" required>
+                        <option value="">Select bank account</option>
+                        {% for bank in banks %}
+                            <option value="{{ bank.bank_account_id }}">{{ bank.bank_name }} · {{ bank.account_suffix }} · {{ bank.account_code }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="payment_date">Payment date</label>
+                    <input id="payment_date" name="payment_date" type="date" min="{{ bill.bill_date }}" value="{{ payment_date }}" required>
+                </div>
+                <div class="form-group">
+                    <label for="amount">Amount (R)</label>
+                    <input id="amount" name="amount" type="number" min="0.01" max="{{ outstanding }}" step="0.01" required>
+                </div>
+                <div class="form-group">
+                    <label for="payment_reference">Bank payment reference</label>
+                    <input id="payment_reference" name="payment_reference" maxlength="100" required>
+                </div>
+                <button class="primary-button" type="submit">Post and Apply Payment</button>
+            </form>
+        {% elif outstanding > 0 %}
+            <p>Link an active bank account to an active asset account in the General Ledger.</p>
+            <a href="{{ url_for('link_bank_ledger_accounts') }}">Link Bank Ledger Accounts</a>
+        {% else %}
+            <p>This bill has no outstanding balance.</p>
+        {% endif %}
+    </section>
+
+    {% if outstanding > 0 %}
+        <section class="filter-card">
+            <h2>Record Supplier Credit Note</h2>
+            <p>Use the supplier's credit note reference and date. The credit is applied to this bill when posted.</p>
+            <form method="post" class="filter-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="action" value="credit">
+                <div class="form-group">
+                    <label for="credit_date">Credit date</label>
+                    <input id="credit_date" name="credit_date" type="date" min="{{ bill.bill_date }}" value="{{ payment_date }}" required>
+                </div>
+                <div class="form-group">
+                    <label for="credit_amount">Credit total including VAT (R)</label>
+                    <input id="credit_amount" name="amount" type="number" min="0.01" max="{{ outstanding }}" step="0.01" required>
+                </div>
+                <div class="form-group">
+                    <label for="credit_reference">Supplier credit reference</label>
+                    <input id="credit_reference" name="credit_reference" maxlength="100" required>
+                </div>
+                <div class="form-group">
+                    <label for="reason">Reason</label>
+                    <input id="reason" name="reason" maxlength="120" required>
+                </div>
+                {% if bill.vat_amount > 0 %}
+                    <div class="form-group">
+                        <label for="credit_vat">Input VAT to reverse (R)</label>
+                        <input id="credit_vat" name="vat_amount" type="number" min="0" step="0.01" required>
+                    </div>
+                    <label><input type="checkbox" name="vat_document_confirmed" value="1"> I checked the supplier credit note and VAT adjustment.</label>
+                {% endif %}
+                <button class="primary-button" type="submit">Post and Apply Credit</button>
+            </form>
+        </section>
+    {% endif %}
+
+    <section class="ledger-section">
+        <h2>Posted Credit Notes</h2>
+        <div class="table-container">
+            <table>
+                <thead><tr><th scope="col">Date</th><th scope="col">Reference</th><th scope="col">Reason</th><th scope="col" class="amount">Amount (R)</th><th scope="col" class="amount">Input VAT reversed (R)</th><th scope="col">Journal</th></tr></thead>
+                <tbody>
+                    {% for credit in credits %}
+                        <tr>
+                            <td>{{ credit.credit_date }}</td>
+                            <th scope="row">{{ credit.credit_reference }}</th>
+                            <td>{{ credit.reason }}</td>
+                            <td class="amount">{{ "{:,.2f}".format(credit.amount) }}</td>
+                            <td class="amount">{{ "{:,.2f}".format(credit.vat_amount) }}</td>
+                            <td><a href="{{ url_for('view_journal', journal_entry_id=credit.journal_entry_id) }}">View Journal</a></td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="6">No credit notes have been applied to this bill.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="ledger-section">
+        <h2>Posted Payments</h2>
+        <div class="table-container">
+            <table>
+                <thead><tr><th scope="col">Date</th><th scope="col">Reference</th><th scope="col" class="amount">Amount (R)</th><th scope="col">Journal</th></tr></thead>
+                <tbody>
+                    {% for payment in payments %}
+                        <tr>
+                            <td>{{ payment.payment_date }}</td>
+                            <th scope="row">{{ payment.payment_reference }}</th>
+                            <td class="amount">{{ "{:,.2f}".format(payment.amount) }}</td>
+                            <td><a href="{{ url_for('view_journal', journal_entry_id=payment.journal_entry_id) }}">View Journal</a></td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="4">No payments have been applied to this bill.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

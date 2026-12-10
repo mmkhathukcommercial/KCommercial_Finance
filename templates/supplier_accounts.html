@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Suppliers &amp; Purchases</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+    <main class="page-container">
+        <header class="page-header">
+            <h1>Suppliers &amp; Purchases</h1>
+            <a class="back-button" href="{{ url_for('business_owner_dashboard') }}">Back to Dashboard</a>
+        </header>
+
+        {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="message {{ category }}">{{ message }}</div>
+        {% endfor %}
+
+        <section class="filter-card" id="suppliers">
+            <h2>Add Supplier</h2>
+            <form method="post" class="filter-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="action" value="add_supplier">
+                <div class="form-group"><label for="supplier_name">Supplier name</label><input id="supplier_name" name="supplier_name" maxlength="150" required></div>
+                <div class="form-group"><label for="email">Email</label><input id="email" name="email" type="email" maxlength="150"></div>
+                <div class="form-group"><label for="phone">Phone</label><input id="phone" name="phone" type="tel" maxlength="40"></div>
+                <button class="primary-button" type="submit">Add Supplier</button>
+            </form>
+        </section>
+
+        <section class="ledger-section">
+            <h2>Supplier Records</h2>
+            <a href="{{ url_for('supplier_reports') }}" class="back-button">Supplier Ageing</a>
+            <div class="table-container">
+                <table>
+                    <thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Status</th><th scope="col" class="amount">Total billed (R)</th></tr></thead>
+                    <tbody>
+                        {% for supplier in suppliers %}
+                            <tr>
+                                <th scope="row">
+                                    <a href="{{ url_for('supplier_reports', supplier_id=supplier.supplier_id) }}">{{ supplier.supplier_name }}</a>
+                                </th>
+                                <td>{{ supplier.email or '—' }}</td><td>{{ supplier.phone or '—' }}</td>
+                                <td>{{ supplier.supplier_status|title }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(supplier.total_billed) }}</td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="5">No suppliers yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="filter-card" id="purchases">
+            <h2>Post Supplier Bill</h2>
+            <p>Enter the gross bill total. Enter input VAT separately when it is eligible and supported by the supplier document.</p>
+            {% if suppliers|selectattr('supplier_status', 'equalto', 'active')|list and expense_accounts %}
+                <form method="post" class="filter-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="action" value="post_bill">
+                    <div class="form-group">
+                        <label for="supplier_id">Supplier</label>
+                        <select name="supplier_id" id="supplier_id" required>
+                            <option value="">Choose supplier</option>
+                            {% for supplier in suppliers if supplier.supplier_status == 'active' %}
+                                <option value="{{ supplier.supplier_id }}">{{ supplier.supplier_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="expense_id">Expense account</label>
+                        <select name="expense_id" id="expense_id" required>
+                            <option value="">Choose expense account</option>
+                            {% for account in expense_accounts %}
+                                <option value="{{ account.account_id }}">{{ account.account_code }} · {{ account.account_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group"><label for="invoice_reference">Supplier invoice reference</label><input id="invoice_reference" name="invoice_reference" maxlength="100" required></div>
+                    <div class="form-group"><label for="description">Expense description</label><input id="description" name="description" maxlength="255" required></div>
+                    <div class="form-group"><label for="bill_date">Bill date</label><input id="bill_date" name="bill_date" type="date" value="{{ today }}" required></div>
+                    <div class="form-group"><label for="due_date">Due date</label><input id="due_date" name="due_date" type="date"></div>
+                    <div class="form-group"><label for="amount">Total including VAT (R)</label><input id="amount" name="amount" type="number" min="0.01" step="0.01" required></div>
+                    <div class="form-group">
+                        <label for="vat_amount">Eligible input VAT included (R)</label>
+                        <input id="vat_amount" name="vat_amount" type="number" min="0" step="0.01" value="0.00">
+                    </div>
+                    <label><input type="checkbox" name="vat_document_confirmed" value="1"> I checked the supplier document and the eligible VAT amount.</label>
+                    <button class="primary-button" type="submit">Post Bill</button>
+                </form>
+            {% else %}
+                <p>An active supplier and expense account are required to post bills.</p>
+            {% endif %}
+        </section>
+
+        <section class="ledger-section">
+            <h2>Posted Bills</h2>
+            <div class="table-container">
+                <table>
+                    <thead><tr><th scope="col">Supplier</th><th scope="col">Reference</th><th scope="col">Description</th><th scope="col">Bill date</th><th scope="col">Due date</th><th scope="col" class="amount">Amount (R)</th><th scope="col" class="amount">Input VAT (R)</th><th scope="col" class="amount">Outstanding (R)</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                        {% for bill in bills %}
+                            <tr>
+                                <td>{{ bill.supplier_name }}</td><th scope="row">{{ bill.invoice_reference }}</th>
+                                <td>{{ bill.description }}</td><td>{{ bill.bill_date }}</td><td>{{ bill.due_date or '—' }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(bill.amount) }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(bill.vat_amount) }}</td>
+                                <td class="amount">{{ "{:,.2f}".format(bill.outstanding) }}</td>
+                                <td>
+                                    <a href="{{ url_for('view_journal', journal_entry_id=bill.journal_entry_id) }}">View Journal</a>
+                                    <a href="{{ url_for('record_supplier_payment', bill_id=bill.supplier_bill_id) }}">{{ 'Payment or Credit' if bill.outstanding > 0 else 'View Activity' }}</a>
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="9">No posted bills yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

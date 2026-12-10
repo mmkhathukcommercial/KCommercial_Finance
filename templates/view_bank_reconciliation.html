@@ -124,7 +124,38 @@
 
         </section>
 
+        {% if reconciliation.reconciliation_status == 'completed' and reconciliation.completed_at %}
+            <p>Completed {{ reconciliation.completed_at.strftime('%d/%m/%Y %H:%M') }}</p>
+        {% endif %}
+
         {% if reconciliation.reconciliation_status == 'draft' %}
+            <section class="transactions-section">
+                <div class="section-heading">
+                    <h2>Complete Reconciliation</h2>
+                    <p>Check the statement balances and match every statement line before completing.</p>
+                </div>
+                <form method="post" action="{{ url_for('complete_bank_reconciliation', reconciliation_id=reconciliation.reconciliation_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ session.get('bank_csv_csrf', '') }}">
+                    <button type="submit" class="submit-button">Complete Reconciliation</button>
+                </form>
+            </section>
+
+
+            <section class="transactions-section">
+                <div class="section-heading">
+                    <h2>Import Bank Statement</h2>
+                    <p>Upload a CSV, OFX or supported text-based PDF. CSV uses date, description, reference, deposit and withdrawal columns. CSV and PDF dates use YYYY-MM-DD.</p>
+                </div>
+                <form method="post" enctype="multipart/form-data" class="transaction-form"
+                      action="{{ url_for('import_bank_statement_csv', reconciliation_id=reconciliation.reconciliation_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ session.get('bank_csv_csrf', '') }}">
+                    <div class="form-group">
+                        <label for="statement_csv">Statement file (up to 1 MB)</label>
+                        <input type="file" id="statement_csv" name="statement_csv" accept=".csv,.ofx,.pdf" required>
+                    </div>
+                    <button type="submit" class="submit-button">Import Statement</button>
+                </form>
+            </section>
 
             <section class="transactions-section">
 
@@ -305,6 +336,23 @@
                                             {% else %}
 
                                                 <span>No matching accounting transactions</span>
+                                                {% if categorisation_accounts %}
+                                                    {% set suggested = suggestions.get(transaction.statement_transaction_id) %}
+                                                    <form method="post" class="match-form"
+                                                          action="{{ url_for('post_bank_statement_transaction', reconciliation_id=reconciliation.reconciliation_id, transaction_id=transaction.statement_transaction_id) }}">
+                                                        <input type="hidden" name="csrf_token" value="{{ session.get('bank_csv_csrf', '') }}">
+                                                        <label for="offset-{{ transaction.statement_transaction_id }}">Ledger category</label>
+                                                        <select id="offset-{{ transaction.statement_transaction_id }}" name="offset_account_id" class="match-select" required>
+                                                            <option value="">Select an account</option>
+                                                            {% for account in categorisation_accounts %}
+                                                                <option value="{{ account.account_id }}" {% if account.account_id == suggested %}selected{% endif %}>
+                                                                    {{ account.account_code }} · {{ account.account_name }}{% if account.account_id == suggested %} (suggested){% endif %}
+                                                                </option>
+                                                            {% endfor %}
+                                                        </select>
+                                                        <button type="submit" class="submit-button">Approve and Post</button>
+                                                    </form>
+                                                {% endif %}
 
                                             {% endif %}
 

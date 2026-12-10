@@ -190,7 +190,9 @@
                                     </td>
 
                                     <td>
-                                        {{ transaction.entry_number or '-' }}
+                                        <a href="{{ url_for('view_journal', journal_entry_id=transaction.journal_entry_id) }}">
+                                            {{ transaction.entry_number or '-' }}
+                                        </a>
                                     </td>
 
                                     <td>

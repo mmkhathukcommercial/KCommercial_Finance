@@ -56,6 +56,8 @@
             <a href="{{ url_for('chart_of_accounts') }}" class="nav-link"><span>▤</span> Accounting</a>
             <a href="{{ url_for('chart_of_accounts') }}" class="nav-link"><span>▣</span> Chart of Accounts</a>
             <a href="{{ url_for('general_ledger') }}" class="nav-link"><span>↔</span> General Ledger</a>
+            <a href="{{ url_for('trial_balance') }}" class="nav-link"><span>≡</span> Trial Balance</a>
+            <a href="{{ url_for('accounting_periods') }}" class="nav-link"><span>▦</span> Accounting Periods</a>
             <a href="{{ url_for('cashbook') }}" class="nav-link"><span>▧</span> Cashbook & Banking</a>
             <a href="{{ url_for('bank_reconciliation') }}" class="nav-link"><span>⇄</span> Bank Reconciliation</a>
             <a href="{{ url_for('journals') }}" class="nav-link"><span>◷</span> Journals</a>
@@ -63,9 +65,9 @@
             <div class="sidebar-label">SALES & PURCHASING</div>
 
             <a href="{{ url_for('customers') }}" class="nav-link"><span>▤</span> Customers & Debtors</a>
-            <a href="{{ url_for('create_sales_invoice') }}" class="nav-link"><span>▧</span> Sales & Invoicing</a>
-            <a href="#" class="nav-link"><span>▤</span> Suppliers & Creditors</a>
-            <a href="#" class="nav-link"><span>▧</span> Purchases</a>
+            <a href="{{ url_for('sales_invoices') }}" class="nav-link"><span>▧</span> Sales & Invoicing</a>
+            <a href="{{ url_for('supplier_accounts', _anchor='suppliers') }}" class="nav-link"><span>▤</span> Suppliers & Creditors</a>
+            <a href="{{ url_for('supplier_accounts', _anchor='purchases') }}" class="nav-link"><span>▧</span> Purchases</a>
             <a href="#" class="nav-link"><span>▦</span> Inventory & Stock</a>
 
             <div class="sidebar-label">PEOPLE MANAGEMENT</div>
@@ -77,7 +79,7 @@
 
             <div class="sidebar-label">TAX & REPORTING</div>
 
-            <a href="#" class="nav-link"><span>▤</span> VAT & Tax</a>
+            <a href="{{ url_for('vat_schedules') }}" class="nav-link"><span>▤</span> VAT Schedules</a>
             <a href="#" class="nav-link"><span>▧</span> Financial Statements</a>
             <a href="#" class="nav-link"><span>▥</span> Reports</a>
             <a href="#" class="nav-link"><span>▣</span> Statutory Reports</a>
@@ -618,17 +620,17 @@
                     <span>Open module →</span>
                 </a>
 
-                <a href="{{ url_for('create_sales_invoice') }}" class="module-card">
+                <a href="{{ url_for('sales_invoices') }}" class="module-card">
                     <div class="module-icon purple">▣</div>
                     <h3>Sales & Invoicing</h3>
                     <p>Create quotations, invoices, credit notes and receipts.</p>
                     <span>Open module →</span>
                 </a>
 
-                <a href="#" class="module-card">
+                <a href="{{ url_for('supplier_accounts', _anchor='purchases') }}" class="module-card">
                     <div class="module-icon orange">▤</div>
                     <h3>Purchases</h3>
-                    <p>Manage supplier invoices, purchase orders and payments.</p>
+                    <p>Manage suppliers and post expense bills.</p>
                     <span>Open module →</span>
                 </a>
 
@@ -660,10 +662,10 @@
                     <span>Open module →</span>
                 </a>
 
-                <a href="#" class="module-card">
+                <a href="{{ url_for('vat_schedules') }}" class="module-card">
                     <div class="module-icon green">▤</div>
-                    <h3>VAT & Tax</h3>
-                    <p>Manage VAT records, VAT201 and tax compliance information.</p>
+                    <h3>VAT Schedules</h3>
+                    <p>Review posted input and output VAT with journal links.</p>
                     <span>Open module →</span>
                 </a>
 
@@ -785,7 +787,7 @@
                     <a href="{{ url_for('cashbook') }}">＋ Record Receipt</a>
                     <a href="{{ url_for('cashbook') }}">＋ Record Payment</a>
                     <a href="{{ url_for('add_customer') }}">＋ Add Customer</a>
-                    <a href="#">＋ Add Supplier</a>
+                    <a href="{{ url_for('supplier_accounts', _anchor='suppliers') }}">＋ Add Supplier</a>
                     <a href="#">＋ Invite Employee</a>
                     <a href="#">＋ Process Payroll</a>
                     <a href="{{ url_for('create_journal') }}">＋ Create Journal</a>
