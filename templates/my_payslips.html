@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My Payslips</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+    <style>@media print { .screen-only { display: none; } }</style>
+</head>
+<body>
+<main class="page-container">
+    <header class="page-header">
+        <h1>{{ 'Test Payslip' if selected is not none else 'My Payslips' }}</h1>
+        <a class="back-button screen-only" href="{{ url_for('logout') }}">Sign out</a>
+    </header>
+    {% if selected is none %}
+        <p><a href="{{ url_for('employee_self_service') }}">My Details and Leave</a></p>
+    {% endif %}
+    {% if selected is not none %}
+        {% set slip = slips[0] %}
+        <div class="screen-only">
+            <a href="{{ url_for('my_payslips') }}">Back to My Payslips</a>
+            <p>Use your browser’s print menu to print or save a PDF.</p>
+        </div>
+        <section class="ledger-section">
+            <h2>{{ slip.company_name }}</h2>
+            <p>{{ slip.employee_number }} · {{ slip.employee_name }}</p>
+            <p>{{ slip.period_start }} to {{ slip.period_end }}</p>
+            <p>Test payroll with manually entered deductions.</p>
+            <div class="table-container">
+                <table>
+                    <thead><tr><th scope="col">Pay component</th><th scope="col">Amount (R)</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">Base pay</th><td>{{ "{:,.2f}".format(slip.base_pay) }}</td></tr>
+                        <tr><th scope="row">Extra pay</th><td>{{ "{:,.2f}".format(slip.extra_pay) }}</td></tr>
+                        {% if slip.unpaid_leave_amount %}
+                        <tr><th scope="row">Unpaid leave reduction</th><td>{{ "{:,.2f}".format(slip.unpaid_leave_amount) }}</td></tr>
+                        {% endif %}
+                        <tr><th scope="row">Gross pay</th><td>{{ "{:,.2f}".format(slip.gross_pay) }}</td></tr>
+                        <tr><th scope="row">Manual deductions</th><td>{{ "{:,.2f}".format(slip.manual_deductions) }}</td></tr>
+                    </tbody>
+                    <tfoot><tr><th scope="row">Net pay</th><td>{{ "{:,.2f}".format(slip.net_pay) }}</td></tr></tfoot>
+                </table>
+            </div>
+        </section>
+    {% else %}
+        <section class="ledger-section">
+            {% if slips %}
+            <ul>
+                {% for slip in slips %}
+                <li><a href="{{ url_for('my_payslips', payslip_id=slip.payslip_id) }}">{{ slip.company_name }} · {{ slip.period_start }} to {{ slip.period_end }}</a></li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p>You have no published payslips.</p>
+            {% endif %}
+        </section>
+    {% endif %}
+</main>
+</body>
+</html>

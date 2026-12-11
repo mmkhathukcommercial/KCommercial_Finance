@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Payroll Drafts</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+{% macro form_fields(action, run_id=none) %}
+    <input type="hidden" name="action" value="{{ action }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="company_id" value="{{ company.company_id }}">
+    {% if run_id %}<input type="hidden" name="run_id" value="{{ run_id }}">{% endif %}
+{% endmacro %}
+{% macro amount(value) %}{{ "{:,.2f}".format(value) }}{% endmacro %}
+<main class="page-container">
+    <header class="page-header">
+        <div>
+            <p class="company-name">{{ company.trading_name or company.registered_name }}</p>
+            <h1>Payroll Drafts</h1>
+            {% if session.get('role') == 'Business Owner' %}
+                <a href="{{ url_for('company_leave_requests') }}">Review Leave Requests</a>
+            {% endif %}
+        </div>
+        {% if session.get('role') == 'Business Owner' %}
+            <a class="back-button" href="{{ url_for('business_owner_dashboard') }}">Back to Dashboard</a>
+        {% endif %}
+    </header>
+    <p>Test payroll uses manually entered deductions. Reviewed and finalised amounts are locked for editing.</p>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="message {{ category }}">{{ message }}</div>
+    {% endfor %}
+    {% if 'edit_payroll_setup' in permissions %}
+    <section class="filter-card">
+        <h2>Employee Pay Setup</h2>
+        <form method="post" class="filter-form">
+            {{ form_fields('add_employee') }}
+            <div class="form-group"><label for="employee_number">Employee number</label><input id="employee_number" name="employee_number" maxlength="30" required></div>
+            <div class="form-group"><label for="employee_name">Employee name</label><input id="employee_name" name="employee_name" maxlength="150" required></div>
+            <div class="form-group"><label for="start_date">Employment start date</label><input id="start_date" type="date" name="start_date" required></div>
+            <div class="form-group"><label for="base_pay">Base pay per run (R)</label><input id="base_pay" name="base_pay" type="number" min="0.01" step="0.01" required></div>
+            <button class="primary-button" type="submit">Add Employee</button>
+        </form>
+        {% for employee in employees %}
+        <form method="post" class="filter-form">
+            {{ form_fields('update_pay') }}
+            <input type="hidden" name="employee_id" value="{{ employee.employee_id }}">
+            <div class="form-group">
+                <label for="pay-{{ employee.employee_id }}">{{ employee.employee_number }} · {{ employee.employee_name }} · Base pay (R)</label>
+                <input id="pay-{{ employee.employee_id }}" name="base_pay" type="number" min="0.01" step="0.01" value="{{ employee.base_pay }}" required>
+            </div>
+            <button class="primary-button" type="submit">Update Base Pay</button>
+        </form>
+        {% endfor %}
+    </section>
+    {% endif %}
+    {% if 'invite_employees' in permissions %}
+    <section class="filter-card">
+        <h2>Invite an Employee</h2>
+        <p>Invite an employee with an unlinked pay profile. Sending another invitation replaces the previous link for that profile.</p>
+        <form method="post" class="filter-form">
+            {{ form_fields('invite_employee') }}
+            <div class="form-group"><label for="invite_number">Employee number</label><input id="invite_number" name="employee_number" maxlength="30" required></div>
+            <div class="form-group"><label for="invite_email">Employee email</label><input id="invite_email" type="email" name="employee_email" maxlength="150" required></div>
+            <button class="primary-button" type="submit">Send Employee Invitation</button>
+        </form>
+    </section>
+    {% endif %}
+    {% if 'link_payroll_employee_account' in permissions %}
+    <section class="filter-card">
+        <h2>Employee Payslip Access</h2>
+        <p>Link an active Employee login before finalising the run. Removing a link stops online access. A new login does not inherit earlier payslips.</p>
+        <form method="post" class="filter-form">
+            {{ form_fields('link_employee') }}
+            <div class="form-group"><label for="link_number">Employee number</label><input id="link_number" name="employee_number" maxlength="30" required></div>
+            <div class="form-group"><label for="link_email">Employee account email</label><input id="link_email" type="email" name="employee_email" maxlength="150" required></div>
+            <button class="primary-button" type="submit">Link Employee Login</button>
+        </form>
+        <form method="post" class="filter-form">
+            {{ form_fields('unlink_employee') }}
+            <div class="form-group"><label for="unlink_number">Employee number</label><input id="unlink_number" name="employee_number" maxlength="30" required></div>
+            <button type="submit">Remove Employee Link</button>
+        </form>
+    </section>
+    {% endif %}
+    {% if 'prepare_payroll_drafts' in permissions %}
+    <section class="filter-card">
+        <h2>Create Pay Run</h2>
+        <form method="post" class="filter-form">
+            {{ form_fields('create_run') }}
+            <div class="form-group"><label for="period_start">Period start</label><input id="period_start" name="period_start" type="date" required></div>
+            <div class="form-group"><label for="period_end">Period end</label><input id="period_end" name="period_end" type="date" value="{{ today }}" required></div>
+            <button class="primary-button" type="submit">Create Draft</button>
+        </form>
+    </section>
+    {% endif %}
+    <section class="ledger-section">
+        <h2>Pay Runs</h2>
+        <ul>
+        {% for row in runs %}
+            <li><a href="{{ url_for('payroll_drafts', run_id=row.run_id) }}">{{ row.period_start }} to {{ row.period_end }} · {{ row.run_status|capitalize }}</a></li>
+        {% else %}
+            <li>No pay runs yet.</li>
+        {% endfor %}
+        </ul>
+    </section>
+    {% if run %}
+    <section class="ledger-section">
+        <h2>{{ run.period_start }} to {{ run.period_end }} · {{ run.run_status|capitalize }}</h2>
+        <div class="table-container">
+            <table>
+                <thead><tr><th scope="col">Employee</th><th scope="col">Base (R)</th><th scope="col">Extra (R)</th><th scope="col">Unpaid leave reduction (R)</th><th scope="col">Gross (R)</th><th scope="col">Manual deductions (R)</th><th scope="col">Draft net (R)</th></tr></thead>
+                <tbody>
+                {% for line in lines %}
+                    <tr><th scope="row">{{ line.employee_number }} · {{ line.employee_name }}</th><td>{{ amount(line.base_pay) }}</td><td>{{ amount(line.extra_pay) }}</td><td>{{ amount(line.unpaid_leave_amount) }}</td><td>{{ amount(line.gross_pay) }}</td><td>{{ amount(line.manual_deductions) }}</td><td>{{ amount(line.draft_net) }}</td></tr>
+                {% else %}
+                    <tr><td colspan="7">No employee pay lines yet.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if run.run_status == 'draft' and 'prepare_payroll_drafts' in permissions and eligible_employees %}
+        <h3>Add or Edit a Pay Line</h3>
+        <noscript><p>Enable JavaScript to load the saved amounts before editing.</p></noscript>
+        {% if unpaid_leave %}
+        <p>Approved unpaid leave overlapping this pay period</p>
+        <ul>
+            {% for leave in unpaid_leave %}<li>{{ leave.employee_number }} · {{ leave.start_date }} to {{ leave.end_date }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        <form method="post" class="filter-form">
+            {{ form_fields('save_line', run.run_id) }}
+            <div class="form-group">
+                <label for="employee_id">Employee</label>
+                <select id="employee_id" name="employee_id" required>
+                    <option value="">Choose an employee</option>
+                    {% for employee in eligible_employees %}
+                        {% set saved = pay_lines_by_employee.get(employee.employee_id) %}
+                        <option value="{{ employee.employee_id }}"
+                                data-extra-pay="{{ saved.extra_pay if saved else '0.00' }}"
+                                data-manual-deductions="{{ saved.manual_deductions if saved else '0.00' }}"
+                                data-unpaid-leave-amount="{{ saved.unpaid_leave_amount if saved else '0.00' }}">{{ employee.employee_number }} · {{ employee.employee_name }}{% if saved %} (saved line){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group"><label for="extra_pay">Extra pay (R)</label><input id="extra_pay" name="extra_pay" type="number" min="0" step="0.01" required></div>
+            <div class="form-group"><label for="manual_deductions">Manual deductions (R)</label><input id="manual_deductions" name="manual_deductions" type="number" min="0" step="0.01" required></div>
+            <div class="form-group"><label for="unpaid_leave_amount">Unpaid leave reduction for this period (R)</label><input id="unpaid_leave_amount" name="unpaid_leave_amount" type="number" min="0" step="0.01" required></div>
+            <button class="primary-button" id="save-pay-line" type="submit" disabled>Save Pay Line</button>
+        </form>
+        {% endif %}
+        {% if run.run_status == 'finalised' and 'post_payroll_to_ledger' in permissions %}
+            {% if ledger_posting %}
+                <p>Posted to the General Ledger.
+                {% if session.get('role') == 'Business Owner' %}
+                    <a href="{{ url_for('view_journal', journal_entry_id=ledger_posting.journal_entry_id) }}">View payroll journal</a>
+                {% endif %}
+                </p>
+            {% else %}
+                <form method="post">
+                    {{ form_fields('post_ledger', run.run_id) }}
+                    <p>Post test payroll totals as of {{ run.period_end }}.</p>
+                    <button class="primary-button" type="submit">Post to General Ledger</button>
+                </form>
+            {% endif %}
+        {% endif %}
+        {% if run.run_status == 'finalised' and 'record_payroll_payments' in permissions %}
+        <h3>Payroll Payments</h3>
+        {% if outstanding is not none %}
+            <p>Net wages outstanding for this run {{ amount(outstanding) }} (R)</p>
+            {% if payments %}
+            <ul>
+                {% for payment in payments %}
+                    <li>{{ payment.payment_date }} · {{ payment.bank_name }} ending {{ payment.account_suffix }} · {{ payment.payment_reference }} · R{{ amount(payment.amount) }}
+                    {% if session.get('role') == 'Business Owner' %}
+                        <a href="{{ url_for('view_journal', journal_entry_id=payment.journal_entry_id) }}">View payment journal</a>
+                    {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            {% if outstanding > 0 and payment_banks %}
+            <p>Record a payment already made from your bank account.</p>
+            <form method="post" class="filter-form">
+                {{ form_fields('record_payment', run.run_id) }}
+                <div class="form-group"><label for="payment_bank_id">Bank account</label>
+                    <select id="payment_bank_id" name="payment_bank_id" required>
+                        <option value="">Select a linked bank account</option>
+                        {% for bank in payment_banks %}<option value="{{ bank.bank_account_id }}">{{ bank.bank_name }} ending {{ bank.account_suffix }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="form-group"><label for="payment_date">Payment date</label><input type="date" id="payment_date" name="payment_date" min="{{ run.period_end }}" required></div>
+                <div class="form-group"><label for="payment_amount">Payment amount (R)</label><input type="number" id="payment_amount" name="payment_amount" min="0.01" max="{{ outstanding }}" step="0.01" required></div>
+                <div class="form-group"><label for="payment_reference">Bank reference</label><input id="payment_reference" name="payment_reference" maxlength="100" required></div>
+                <button class="primary-button" type="submit">Record Payroll Payment</button>
+            </form>
+            {% elif outstanding > 0 %}
+                <p>Link an active bank account to a ledger account before recording a payment.</p>
+            {% endif %}
+        {% else %}
+            <p>A posted payroll journal with net wages payable is required to record a payment.</p>
+        {% endif %}
+        {% endif %}
+        {% if run.run_status == 'reviewed' and 'finalise_payroll_run' in permissions %}
+        <form method="post">
+            {{ form_fields('finalise', run.run_id) }}
+            <p>Finalise this test run and publish payslips to the currently linked employee logins.</p>
+            <button class="primary-button" type="submit">Finalise Test Run</button>
+        </form>
+        {% endif %}
+        {% if run.run_status == 'draft' and lines and 'review_payroll_drafts' in permissions %}
+        <form method="post">
+            {{ form_fields('review', run.run_id) }}
+            <button class="primary-button" type="submit">Mark Draft Reviewed</button>
+        </form>
+        {% endif %}
+    </section>
+    {% endif %}
+</main>
+<script src="{{ url_for('static', filename='js/payroll_pay_line.js') }}" defer></script>
+</body>
+</html>

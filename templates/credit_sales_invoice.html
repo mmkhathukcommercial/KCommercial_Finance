@@ -20,9 +20,7 @@
         {% endfor %}
         <section class="filter-card">
             <h2>Outstanding R{{ "{:,.2f}".format(outstanding) }}</h2>
-            {% if invoice.vat_amount != 0 %}
-                <p>This workflow supports invoices with no VAT amount.</p>
-            {% elif outstanding <= 0 %}
+            {% if outstanding <= 0 %}
                 <p>The invoice has no outstanding balance to credit.</p>
             {% else %}
                 <p>Review the credit before posting. It will be applied to this invoice immediately.</p>
@@ -33,7 +31,7 @@
                         <input type="date" id="credit_date" name="credit_date" min="{{ invoice.invoice_date }}" value="{{ credit_date }}" required>
                     </div>
                     <div class="form-group">
-                        <label for="amount">Amount to credit (R)</label>
+                        <label for="amount">Credit total including VAT (R)</label>
                         <input type="number" id="amount" name="amount" min="0.01" max="{{ outstanding }}" step="0.01" required>
                     </div>
                     <div class="form-group">
@@ -44,6 +42,12 @@
                         <label for="reason">Reason</label>
                         <input type="text" id="reason" name="reason" maxlength="120" required>
                     </div>
+                    {% if invoice.vat_amount > 0 %}
+                        <div class="form-group">
+                            <label for="vat_amount">Output VAT included in this credit (R)</label>
+                            <input type="number" id="vat_amount" name="vat_amount" min="0" max="{{ invoice.vat_amount }}" step="0.01" required>
+                        </div>
+                    {% endif %}
                     <button type="submit" class="primary-button">Post and Apply Credit</button>
                 </form>
             {% endif %}

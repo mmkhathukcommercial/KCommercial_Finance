@@ -329,6 +329,8 @@
             <form method="POST"
                   action="{{ url_for('allocate_customer_payment', customer_id=customer.customer_id) }}"
                   class="allocation-form">
+                <input type="hidden" name="csrf_token" value="{{ session.get('payment_allocation_csrf', '') }}">
+                <input type="hidden" name="submission_key" value="{{ submission_key }}">
 
                 <div class="allocation-form-grid">
 

@@ -68,19 +68,19 @@
             <a href="{{ url_for('sales_invoices') }}" class="nav-link"><span>▧</span> Sales & Invoicing</a>
             <a href="{{ url_for('supplier_accounts', _anchor='suppliers') }}" class="nav-link"><span>▤</span> Suppliers & Creditors</a>
             <a href="{{ url_for('supplier_accounts', _anchor='purchases') }}" class="nav-link"><span>▧</span> Purchases</a>
-            <a href="#" class="nav-link"><span>▦</span> Inventory & Stock</a>
+            <a href="{{ url_for('inventory_stock') }}" class="nav-link"><span>▦</span> Inventory & Stock</a>
 
             <div class="sidebar-label">PEOPLE MANAGEMENT</div>
 
             <a href="#" class="nav-link"><span>♙</span> Employee Management</a>
-            <a href="#" class="nav-link"><span>▣</span> Payroll</a>
+            <a href="{{ url_for('payroll_drafts') }}" class="nav-link"><span>▣</span> Payroll</a>
             <a href="#" class="nav-link"><span>♧</span> HR Management</a>
             <a href="#" class="nav-link"><span>▤</span> Leave Management</a>
 
             <div class="sidebar-label">TAX & REPORTING</div>
 
             <a href="{{ url_for('vat_schedules') }}" class="nav-link"><span>▤</span> VAT Schedules</a>
-            <a href="#" class="nav-link"><span>▧</span> Financial Statements</a>
+            <a href="{{ url_for('financial_statements') }}" class="nav-link"><span>▧</span> Financial Statements</a>
             <a href="#" class="nav-link"><span>▥</span> Reports</a>
             <a href="#" class="nav-link"><span>▣</span> Statutory Reports</a>
             <a href="#" class="nav-link"><span>◷</span> Audit Trail</a>
@@ -634,7 +634,7 @@
                     <span>Open module →</span>
                 </a>
 
-                <a href="#" class="module-card">
+                <a href="{{ url_for('inventory_stock') }}" class="module-card">
                     <div class="module-icon green">▦</div>
                     <h3>Inventory & Stock</h3>
                     <p>Manage products, stock quantities and stock movements.</p>
@@ -648,10 +648,10 @@
                     <span>Open module →</span>
                 </a>
 
-                <a href="#" class="module-card">
+                <a href="{{ url_for('payroll_drafts') }}" class="module-card">
                     <div class="module-icon purple">▣</div>
                     <h3>Payroll</h3>
-                    <p>Process salaries, deductions, payslips and payroll journals.</p>
+                    <p>Set up employee pay and review draft pay runs.</p>
                     <span>Open module →</span>
                 </a>
 
@@ -669,10 +669,10 @@
                     <span>Open module →</span>
                 </a>
 
-                <a href="#" class="module-card">
+                <a href="{{ url_for('financial_statements') }}" class="module-card">
                     <div class="module-icon blue">▥</div>
                     <h3>Financial Statements</h3>
-                    <p>Prepare income statements, balance sheets and cash flows.</p>
+                    <p>Review income statements and balance sheets.</p>
                     <span>Open module →</span>
                 </a>
 
@@ -789,7 +789,7 @@
                     <a href="{{ url_for('add_customer') }}">＋ Add Customer</a>
                     <a href="{{ url_for('supplier_accounts', _anchor='suppliers') }}">＋ Add Supplier</a>
                     <a href="#">＋ Invite Employee</a>
-                    <a href="#">＋ Process Payroll</a>
+                    <a href="{{ url_for('payroll_drafts') }}">Open Payroll</a>
                     <a href="{{ url_for('create_journal') }}">＋ Create Journal</a>
 
                 </div>

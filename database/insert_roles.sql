@@ -1,5 +1,5 @@
 
-USE KCommercial_Finance;
+USE KCommercial_Finance_Test;
 
 INSERT INTO roles (role_name)
 VALUES

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Financial Statements | {{ company_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+{% macro account_rows(label, key, start_date=none) %}
+    <tr><th scope="row">{{ label }}</th><td class="amount">{{ "{:,.2f}".format(totals[key]) }}</td></tr>
+    {% for account in groups[key] %}
+        <tr>
+            <th scope="row">
+                {% if account.account_status == 'active' %}
+                    {% if start_date %}
+                        <a href="{{ url_for('general_ledger', account_id=account.account_id, date_from=start_date, date_to=as_of) }}">{{ account.account_code }} · {{ account.account_name }}</a>
+                    {% else %}
+                        <a href="{{ url_for('general_ledger', account_id=account.account_id, date_to=as_of) }}">{{ account.account_code }} · {{ account.account_name }}</a>
+                    {% endif %}
+                {% else %}
+                    {{ account.account_code }} · {{ account.account_name }} (inactive)
+                {% endif %}
+            </th>
+            <td class="amount">{{ "{:,.2f}".format(account.amount) }}</td>
+        </tr>
+    {% endfor %}
+{% endmacro %}
+<main class="page-container">
+    <header class="page-header">
+        <div>
+            <p class="company-name">{{ company_name }}</p>
+            <h1>Financial Statements</h1>
+        </div>
+        <a href="{{ url_for('business_owner_dashboard') }}" class="back-button">Back to Dashboard</a>
+    </header>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="message {{ category }}">{{ message }}</div>
+    {% endfor %}
+    <section class="filter-card">
+        <form method="get" action="{{ url_for('financial_statements') }}" class="filter-form">
+            <div class="form-group">
+                <label for="date_from">Income statement start date</label>
+                <input type="date" id="date_from" name="date_from" value="{{ date_from }}">
+            </div>
+            <div class="form-group">
+                <label for="as_of">End date</label>
+                <input type="date" id="as_of" name="as_of" value="{{ as_of }}" required>
+            </div>
+            <button type="submit" class="primary-button">Apply</button>
+        </form>
+        <a href="{{ url_for('trial_balance', as_of=as_of) }}">View Trial Balance as of {{ as_of }}</a>
+    </section>
+    {% if balance_difference != 0 or trial_debits != trial_credits %}
+        <p class="message error">The posted ledger is out of balance. Review the Trial Balance before relying on these statements.</p>
+    {% endif %}
+
+    <section class="ledger-section">
+        <div class="section-heading">
+            <h2>Income Statement</h2>
+            <p>{{ date_from }} to {{ as_of }}</p>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th scope="col">Account</th><th scope="col" class="amount">Amount (R)</th></tr></thead>
+                <tbody>
+                    {{ account_rows('Total income', 'income', date_from) }}
+                    {{ account_rows('Total cost of sales', 'cost_of_sales', date_from) }}
+                    <tr><th scope="row">Gross profit or loss</th><td class="amount">{{ "{:,.2f}".format(gross_profit) }}</td></tr>
+                    {{ account_rows('Total other expenses', 'expenses', date_from) }}
+                </tbody>
+                <tfoot><tr><th scope="row">Net profit or loss</th><td class="amount">{{ "{:,.2f}".format(net_profit) }}</td></tr></tfoot>
+            </table>
+        </div>
+    </section>
+
+    <section class="ledger-section">
+        <div class="section-heading">
+            <h2>Balance Sheet</h2>
+            <p>As of {{ as_of }}</p>
+        </div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th scope="col">Account</th><th scope="col" class="amount">Amount (R)</th></tr></thead>
+                <tbody>
+                    {{ account_rows('Total assets', 'assets') }}
+                    {{ account_rows('Total liabilities', 'liabilities') }}
+                    {{ account_rows('Posted equity account balances', 'equity') }}
+                    <tr><th scope="row">Unclosed profit or loss before {{ date_from }}</th><td class="amount">{{ "{:,.2f}".format(opening_earnings) }}</td></tr>
+                    <tr><th scope="row">Net profit or loss for the selected period</th><td class="amount">{{ "{:,.2f}".format(net_profit) }}</td></tr>
+                    <tr><th scope="row">Total equity</th><td class="amount">{{ "{:,.2f}".format(total_equity) }}</td></tr>
+                    <tr><th scope="row">Total liabilities and equity</th><td class="amount">{{ "{:,.2f}".format(liabilities_and_equity) }}</td></tr>
+                </tbody>
+                <tfoot><tr><th scope="row">Assets less liabilities and equity</th><td class="amount">{{ "{:,.2f}".format(balance_difference) }}</td></tr></tfoot>
+            </table>
+        </div>
+    </section>
+
+    <section class="ledger-section">
+        <div class="section-heading"><h2>Trial Balance Check</h2></div>
+        <div class="table-container">
+            <table>
+                <thead><tr><th scope="col">Balance</th><th scope="col" class="amount">Amount (R)</th></tr></thead>
+                <tbody>
+                    <tr><th scope="row">Total debits</th><td class="amount">{{ "{:,.2f}".format(trial_debits) }}</td></tr>
+                    <tr><th scope="row">Total credits</th><td class="amount">{{ "{:,.2f}".format(trial_credits) }}</td></tr>
+                </tbody>
+                <tfoot><tr><th scope="row">Debits less credits</th><td class="amount">{{ "{:,.2f}".format(trial_debits - trial_credits) }}</td></tr></tfoot>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

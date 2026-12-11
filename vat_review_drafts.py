@@ -4,7 +4,9 @@ from decimal import Decimal
 
 from flask import flash, redirect, render_template, request, url_for
 
-from vat_review_finalisation import export_finalised_vat_review, load_finalisation, review_rows
+from vat_review_finalisation import (
+    export_finalised_vat_review, export_vat_preparation_pack, load_finalisation, review_rows
+)
 from secrets import compare_digest, token_urlsafe
 
 
@@ -45,11 +47,13 @@ def render_saved_draft(cursor, company, draft_id):
         return redirect(url_for('vat201_review'))
     schedules, worksheet = decode_snapshot(saved['snapshot'])
     finalisation = load_finalisation(cursor, company['company_id'], draft_id)
-    if request.args.get('export') == 'csv':
+    export = request.args.get('export')
+    if export in {'csv', 'pack'}:
         if not finalisation:
             flash('Finalise the review before downloading it.', 'error')
             return redirect(url_for('vat201_review', draft_id=draft_id))
-        return export_finalised_vat_review(company, saved, finalisation, schedules, worksheet)
+        exporter = export_vat_preparation_pack if export == 'pack' else export_finalised_vat_review
+        return exporter(company, saved, finalisation, schedules, worksheet)
     flagged = review_rows(schedules)
     if finalisation:
         for row, note in zip(flagged, finalisation['notes']):
@@ -87,7 +91,7 @@ def save_draft(connection, cursor, company_id, user_id, start, end,
     payload, snapshot_hash = snapshot_payload(company_id, start, end, schedules, worksheet)
     live_url = url_for('vat201_review', date_from=start, date_to=end)
     if worksheet['document_difference'] is None:
-        flash('Choose dates covered by invoice-basis VAT settings before saving.', 'error')
+        flash('Resolve the worksheet warnings that prevent saving.', 'error')
         return redirect(live_url)
     if not compare_digest(displayed_hash.encode(), snapshot_hash.encode()):
         flash('The worksheet changed. Review the updated figures before saving.', 'error')

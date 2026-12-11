@@ -10,6 +10,10 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import os
 import re
 import calendar
+from inventory import register_inventory
+from payments_basis_vat import (
+    document_vat_account, prepare_cash_vat, read_vat_basis, remember_cash_vat,
+)
 
 # Load database environment variables
 load_dotenv()
@@ -860,14 +864,19 @@ def create_default_chart_of_accounts(cursor, company_id):
         ('1100', 'Accounts Receivable', 'Asset', 'Current Asset'),
         ('1200', 'Inventory', 'Asset', 'Current Asset'),
         ('1300', 'VAT Input', 'Asset', 'Current Asset'),
+        ('1310', 'Deferred VAT Input', 'Asset', 'Current Asset'),
         ('1500', 'Equipment', 'Asset', 'Non-current Asset'),
         ('1510', 'Accumulated Depreciation', 'Asset', 'Contra Asset'),
         ('2000', 'Accounts Payable', 'Liability', 'Current Liability'),
+        ('2050', 'Goods Received Not Invoiced', 'Liability', 'Current Liability'),
         ('2100', 'VAT Output', 'Liability', 'Current Liability'),
+        ('2110', 'Deferred VAT Output', 'Liability', 'Current Liability'),
         ('2200', 'PAYE Payable', 'Liability', 'Current Liability'),
         ('2300', 'UIF Payable', 'Liability', 'Current Liability'),
         ('2400', 'SDL Payable', 'Liability', 'Current Liability'),
         ('2500', 'Loans Payable', 'Liability', 'Long-term Liability'),
+        ('2550', 'Net Wages Payable', 'Liability', 'Current Liability'),
+        ('2560', 'Manual Payroll Deductions Payable', 'Liability', 'Current Liability'),
         ('3000', "Owner's Capital", 'Equity', 'Capital'),
         ('3100', "Owner's Drawings", 'Equity', 'Drawings'),
         ('3200', 'Retained Earnings', 'Equity', 'Retained Earnings'),
@@ -1034,6 +1043,9 @@ def login():
 
             elif valid_user['role_name'] == 'Service Provider':
                 return redirect(url_for('service_provider_dashboard'))
+
+            elif valid_user['role_name'] == 'Employee':
+                return redirect(url_for('my_payslips'))
 
             else:
                 session.clear()
@@ -4829,9 +4841,15 @@ def vat_schedules(review=False):
                    jl.debit, jl.credit,
                    b.invoice_reference AS bill_reference,
                    cn.credit_reference,
+                   cash.payment_journal_id AS vat_payment_journal_id,
+                   cash.document_journal_id AS vat_document_journal_id,
                    (SELECT MIN(si.invoice_number) FROM sales_invoices AS si
                     WHERE si.company_id = je.company_id AND si.journal_entry_id = je.journal_entry_id
-                      AND si.invoice_status = 'posted') AS invoice_number
+                      AND si.invoice_status = 'posted') AS invoice_number,
+                   (SELECT MIN(ct.transaction_number) FROM customer_transactions AS ct
+                    WHERE ct.company_id = je.company_id AND ct.journal_entry_id = je.journal_entry_id
+                      AND ct.transaction_type = 'credit_note'
+                      AND ct.transaction_status = 'posted') AS customer_credit_number
             FROM journal_entries AS je
             INNER JOIN journal_lines AS jl ON jl.journal_entry_id = je.journal_entry_id
             INNER JOIN accounts AS a
@@ -4840,6 +4858,8 @@ def vat_schedules(review=False):
                 ON b.company_id = je.company_id AND b.journal_entry_id = je.journal_entry_id
             LEFT JOIN supplier_credit_notes AS cn
                 ON cn.company_id = je.company_id AND cn.journal_entry_id = je.journal_entry_id
+            LEFT JOIN vat_cash_recognitions AS cash
+                ON cash.company_id = je.company_id AND cash.vat_journal_id = je.journal_entry_id
             WHERE je.company_id = %s AND je.entry_status = 'posted'
               AND je.entry_date BETWEEN %s AND %s
               AND a.account_code IN ('1300', '2100')
@@ -4859,7 +4879,30 @@ def vat_schedules(review=False):
                 """,
                 (company['company_id'],)
             )
-            worksheet = build_vat201_review(schedules, cursor.fetchone(), start_date)
+            settings = cursor.fetchone()
+            worksheet = build_vat201_review(schedules, settings, start_date)
+            if settings and settings['vat_method'] == 'payments_basis':
+                cursor.execute(
+                    """
+                    SELECT COUNT(*) AS unallocated
+                    FROM customer_transactions AS ct
+                    WHERE ct.company_id = %s AND ct.transaction_type = 'receipt'
+                      AND ct.transaction_status = 'posted' AND ct.transaction_date BETWEEN %s AND %s
+                      AND ct.credit_amount > COALESCE((
+                          SELECT SUM(ca.allocated_amount) FROM customer_allocations AS ca
+                          WHERE ca.company_id = ct.company_id AND ca.customer_id = ct.customer_id
+                            AND ca.payment_transaction_id = ct.customer_transaction_id
+                            AND ca.allocation_status = 'active'
+                      ), 0)
+                    """,
+                    (company_id, start_date, end_date)
+                )
+                unallocated = cursor.fetchone()['unallocated']
+                if unallocated:
+                    worksheet['warnings'].append(
+                        f'{unallocated} customer receipt(s) still have unallocated amounts. Review them before saving.'
+                    )
+                    worksheet['document_difference'] = None
             if saving and request.form.get('action') == 'finalise':
                 from vat_review_finalisation import finalise_vat_review
 
@@ -4911,15 +4954,24 @@ def build_vat_schedules(rows):
         schedule = schedules[code]
         debit, credit = row['debit'], row['credit']
         amount = debit - credit if code == '1300' else credit - debit
-        if code == '1300' and row['bill_reference']:
+        if row.get('vat_payment_journal_id'):
+            source = 'Supplier payment' if code == '1300' else 'Allocated customer receipt'
+            reference = row['journal_reference']
+        elif code == '1300' and row['bill_reference']:
             source, reference = 'Supplier bill', row['bill_reference']
         elif code == '1300' and row['credit_reference']:
             source, reference = 'Supplier credit note', row['credit_reference']
+        elif code == '2100' and row.get('customer_credit_number'):
+            source, reference = 'Customer credit note', row['customer_credit_number']
         elif code == '2100' and row['invoice_number']:
             source, reference = 'Sales invoice', row['invoice_number']
         else:
             source, reference = None, row['journal_reference']
         entry = dict(row, source=source or 'Other ledger entry', reference=reference, amount=amount)
+        entry.pop('customer_credit_number', None)
+        if not row.get('vat_payment_journal_id'):
+            entry.pop('vat_payment_journal_id', None)
+            entry.pop('vat_document_journal_id', None)
         if source:
             schedule['documents'].append(entry)
             schedule['document_total'] += amount
@@ -4933,8 +4985,8 @@ def build_vat201_review(schedules, settings, start_date):
     input_vat = schedules['1300']['document_total']
     output_vat = schedules['2100']['document_total']
     warnings = []
-    if not settings or settings['vat_registered'] != 'Yes' or settings['vat_method'] != 'invoice_basis':
-        warnings.append('The company needs invoice-basis VAT settings for this worksheet.')
+    if not settings or settings['vat_registered'] != 'Yes' or settings['vat_method'] not in {'invoice_basis', 'payments_basis'}:
+        warnings.append('The company needs active VAT settings for this worksheet.')
     elif settings['effective_date'] and start_date < settings['effective_date']:
         warnings.append('The selected range starts before the configured VAT effective date.')
 
@@ -4951,6 +5003,9 @@ def build_vat201_review(schedules, settings, start_date):
         'document_difference': document_difference,
         'warnings': warnings,
     }
+
+
+from financial_reporting import financial_totals, fiscal_year_start, posted_account_balances
 
 
 @app.route('/business-owner/trial-balance')
@@ -4983,37 +5038,14 @@ def trial_balance():
             return redirect(url_for('business_owner_dashboard'))
 
         company_id = company['company_id']
-        cursor.execute(
-            """
-            SELECT
-                a.account_id,
-                a.account_code,
-                a.account_name,
-                a.account_type,
-                COALESCE(t.net_balance, 0) AS net_balance
-            FROM accounts AS a
-            LEFT JOIN (
-                SELECT jl.account_id, SUM(jl.debit - jl.credit) AS net_balance
-                FROM journal_entries AS je
-                INNER JOIN journal_lines AS jl
-                    ON jl.journal_entry_id = je.journal_entry_id
-                WHERE je.company_id = %s
-                AND je.entry_status = 'posted'
-                AND je.entry_date <= %s
-                GROUP BY jl.account_id
-            ) AS t ON t.account_id = a.account_id
-            WHERE a.company_id = %s
-            ORDER BY a.account_code, a.account_id
-            """,
-            (company_id, as_of, company_id)
-        )
+        accounts = posted_account_balances(cursor, company_id, as_of)
 
         zero = Decimal('0.00')
         rows = []
         total_debit = zero
         total_credit = zero
 
-        for account in cursor.fetchall():
+        for account in accounts:
             net_balance = Decimal(str(account['net_balance']))
             if not show_zero and net_balance == zero:
                 continue
@@ -5040,6 +5072,51 @@ def trial_balance():
         flash('Unable to load the Trial Balance.', 'error')
         return redirect(url_for('business_owner_dashboard'))
 
+    finally:
+        if cursor:
+            cursor.close()
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.route('/business-owner/financial-statements')
+def financial_statements():
+    if 'user_id' not in session or session.get('role') != 'Business Owner':
+        return redirect(url_for('login'))
+
+    try:
+        as_of = date.fromisoformat(request.args.get('as_of') or date.today().isoformat())
+        start_text = request.args.get('date_from')
+        date_from = date.fromisoformat(start_text) if start_text else None
+        if as_of.year <= 1000 or (date_from and (date_from.year < 1000 or date_from > as_of)):
+            raise ValueError
+    except ValueError:
+        flash('Enter valid report dates with the start on or before the end.', 'error')
+        return redirect(url_for('financial_statements'))
+
+    connection = None
+    cursor = None
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        company = get_active_business_company(cursor, session['user_id'])
+        if not company:
+            flash('No active business account was found.', 'error')
+            return redirect(url_for('business_owner_dashboard'))
+
+        company_id = company['company_id']
+        if date_from is None:
+            cursor.execute('SELECT financial_year_end_month FROM companies WHERE company_id = %s', (company_id,))
+            date_from = fiscal_year_start(as_of, cursor.fetchone()['financial_year_end_month'])
+        accounts = posted_account_balances(cursor, company_id, as_of, date_from)
+        return render_template(
+            'financial_statements.html', company_name=company['trading_name'] or company['registered_name'],
+            as_of=as_of.isoformat(), date_from=date_from.isoformat(), **financial_totals(accounts)
+        )
+    except Error:
+        app.logger.exception('Unable to load Financial Statements')
+        flash('Unable to load Financial Statements.', 'error')
+        return redirect(url_for('business_owner_dashboard'))
     finally:
         if cursor:
             cursor.close()
@@ -5290,6 +5367,19 @@ def general_ledger():
 
         if connection and connection.is_connected():
             connection.close()
+
+
+# <Payroll Drafts>
+
+from employee_self_service import register_employee_self_service
+from payroll_drafts import register_payroll_drafts
+
+register_payroll_drafts(
+    app, get_db_connection, get_active_business_company, lock_accounting_company, accounting_period_is_locked,
+)
+
+
+register_employee_self_service(app, get_db_connection, get_active_business_company, lock_accounting_company)
 
 
 # <Cashbook and Banking>
@@ -8462,6 +8552,22 @@ def reverse_journal(journal_entry_id):
 
         cursor.execute(
             """
+            SELECT run_id FROM payroll_ledger_postings
+            WHERE company_id = %s AND journal_entry_id = %s
+            UNION ALL
+            SELECT run_id FROM payroll_payments
+            WHERE company_id = %s AND journal_entry_id = %s
+            LIMIT 1
+            """,
+            (company_id, journal_entry_id, company_id, journal_entry_id)
+        )
+        if cursor.fetchone():
+            connection.rollback()
+            flash('Payroll journals require a payroll correction.', 'error')
+            return redirect(url_for('view_journal', journal_entry_id=journal_entry_id))
+
+        cursor.execute(
+            """
             SELECT customer_transaction_id FROM customer_transactions
             WHERE company_id = %s AND journal_entry_id = %s
             LIMIT 1
@@ -8491,6 +8597,31 @@ def reverse_journal(journal_entry_id):
         if cursor.fetchone():
             connection.rollback()
             flash('Supplier journals must be corrected through the supplier workflow.', 'error')
+            return redirect(url_for('view_journal', journal_entry_id=journal_entry_id))
+
+        cursor.execute(
+            """
+            SELECT stock_movement_id FROM stock_movements
+            WHERE company_id = %s AND journal_entry_id = %s
+            """,
+            (company_id, journal_entry_id)
+        )
+        if cursor.fetchone():
+            connection.rollback()
+            flash('Stock movement journals cannot be reversed here.', 'error')
+            return redirect(url_for('view_journal', journal_entry_id=journal_entry_id))
+
+        cursor.execute(
+            """
+            SELECT recognition_id FROM vat_cash_recognitions
+            WHERE company_id = %s AND vat_journal_id = %s
+            LIMIT 1
+            """,
+            (company_id, journal_entry_id)
+        )
+        if cursor.fetchone():
+            connection.rollback()
+            flash('VAT recognition journals must be corrected through the payment workflow.', 'error')
             return redirect(url_for('view_journal', journal_entry_id=journal_entry_id))
 
         # Check whether this journal has already been reversed
@@ -10541,11 +10672,24 @@ def allocate_customer_payment(customer_id):
         flash('You do not have permission to access this page.', 'error')
         return redirect(url_for('login'))
 
+    from secrets import compare_digest, token_urlsafe
+
+    if request.method == 'POST':
+        token = request.form.get('csrf_token', '')
+        expected = session.get('payment_allocation_csrf', '')
+        if not expected or not compare_digest(expected.encode(), token.encode()):
+            flash('Refresh the allocation page and try again.', 'error')
+            return redirect(url_for('allocate_customer_payment', customer_id=customer_id))
+    elif 'payment_allocation_csrf' not in session:
+        session['payment_allocation_csrf'] = token_urlsafe(32)
+
     connection = None
     cursor = None
 
     try:
         connection = get_db_connection()
+        if request.method == 'POST':
+            connection.start_transaction(isolation_level='READ COMMITTED')
         cursor = connection.cursor(dictionary=True)
 
         current_company = get_active_business_company(
@@ -10557,6 +10701,9 @@ def allocate_customer_payment(customer_id):
             return redirect(url_for('business_owner_dashboard'))
 
         company_id = current_company['company_id']
+        if request.method == 'POST' and not lock_accounting_company(cursor, company_id):
+            return redirect(url_for('business_owner_dashboard'))
+
 
         cursor.execute("""
             SELECT *
@@ -10575,6 +10722,19 @@ def allocate_customer_payment(customer_id):
         # SAVE PAYMENT ALLOCATION
 
         if request.method == 'POST':
+
+            submission_key = request.form.get('submission_key', '')
+            if not re.fullmatch(r'[A-Za-z0-9_-]{43}', submission_key):
+                flash('Refresh the allocation page and try again.', 'error')
+                return redirect(url_for('allocate_customer_payment', customer_id=customer_id))
+            cursor.execute(
+                'SELECT allocation_id FROM customer_allocations WHERE company_id = %s AND submission_key = %s',
+                (company_id, submission_key)
+            )
+            if cursor.fetchone():
+                flash('This payment allocation has already been saved.', 'success')
+                return redirect(url_for('allocate_customer_payment', customer_id=customer_id))
+
 
             try:
                 payment_transaction_id = int(
@@ -10788,6 +10948,10 @@ def allocate_customer_payment(customer_id):
                     )
                 )
 
+            recognise_customer_allocation_vat(
+                cursor, company_id, session['user_id'], receipt, invoice, allocated_amount
+            )
+
             # Save allocation
 
             cursor.execute("""
@@ -10799,9 +10963,10 @@ def allocate_customer_payment(customer_id):
                     allocated_amount,
                     allocation_date,
                     allocation_status,
-                    created_by_user_id
+                    created_by_user_id,
+                    submission_key
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, 'active', %s)
+                VALUES (%s, %s, %s, %s, %s, %s, 'active', %s, %s)
             """, (
                 company_id,
                 customer_id,
@@ -10809,7 +10974,8 @@ def allocate_customer_payment(customer_id):
                 invoice_transaction_id,
                 allocated_amount,
                 allocation_date,
-                session['user_id']
+                session['user_id'],
+                submission_key
             ))
 
             connection.commit()
@@ -10920,8 +11086,15 @@ def allocate_customer_payment(customer_id):
             invoices=invoices,
             receipts=receipts,
             company_name=company_name,
-            today=date.today().isoformat()
+            today=date.today().isoformat(),
+            submission_key=token_urlsafe(32)
         )
+
+    except ValueError as error:
+        if connection:
+            connection.rollback()
+        flash(str(error), 'error')
+        return redirect(url_for('allocate_customer_payment', customer_id=customer_id))
 
     except Error as e:
 
@@ -10946,6 +11119,75 @@ def allocate_customer_payment(customer_id):
 
         if connection and connection.is_connected():
             connection.close()
+
+def recognise_customer_allocation_vat(cursor, company_id, user_id, receipt, invoice, amount):
+    cursor.execute(
+        """
+        SELECT vat_amount FROM sales_invoices
+        WHERE company_id = %s AND customer_transaction_id = %s AND invoice_status = 'posted'
+        """,
+        (company_id, invoice['customer_transaction_id'])
+    )
+    document = cursor.fetchone()
+    if not document or not document['vat_amount']:
+        return
+
+    payment_date = receipt['transaction_date']
+    recognition = prepare_cash_vat(
+        cursor, company_id, invoice['journal_entry_id'], payment_date, 'output',
+        invoice['debit_amount'], document['vat_amount'], amount
+    )
+    if recognition is None:
+        return
+    if payment_date < invoice['transaction_date']:
+        raise ValueError('Payments-basis VAT on a receipt dated before its invoice requires manual review.')
+    if accounting_period_is_locked(cursor, company_id, payment_date):
+        raise ValueError('The receipt month is locked. Reopen it before allocating this VAT receipt.')
+
+    debit, credit, vat = recognition
+    journal_id = None
+    if vat:
+        prefix = f'JRN-{payment_date.year}-'
+        cursor.execute(
+            """
+            SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(entry_number, '-', -1) AS UNSIGNED)), 0)
+                   + 1 AS next_number
+            FROM journal_entries WHERE company_id = %s AND entry_number LIKE %s
+            """,
+            (company_id, f'{prefix}%')
+        )
+        number = f"{prefix}{int(cursor.fetchone()['next_number']):06d}"
+        description = f"Output VAT on receipt {receipt['transaction_number']} for {invoice['transaction_number']}"
+        cursor.execute(
+            """
+            INSERT INTO journal_entries (
+                company_id, entry_number, reference_number, entry_date,
+                description, entry_status, created_by_user_id
+            ) VALUES (%s, %s, %s, %s, %s, 'posted', %s)
+            """,
+            (company_id, number, receipt['transaction_number'], payment_date, description, user_id)
+        )
+        journal_id = cursor.lastrowid
+        cursor.executemany(
+            """
+            INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            [(journal_id, debit, description, vat, 0), (journal_id, credit, description, 0, vat)]
+        )
+        cursor.execute(
+            """
+            INSERT INTO audit_logs (user_id, company_id, action, description)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (user_id, company_id, 'customer_receipt_vat_recognised', f'{description} posted as {number}.')
+        )
+
+    remember_cash_vat(
+        cursor, company_id, invoice['journal_entry_id'], receipt['journal_entry_id'],
+        journal_id, amount, vat
+    )
+
 
 @app.route('/business-owner/suppliers', methods=['GET', 'POST'])
 def supplier_accounts():
@@ -11379,7 +11621,7 @@ def post_supplier_credit_note(cursor, company_id, user_id, bill, credit_date, am
     if accounting_period_is_locked(cursor, company_id, credit_date):
         raise ValueError('This accounting period is locked. The credit note was not posted.')
     if vat:
-        check_supplier_invoice_basis_vat(cursor, company_id, credit_date)
+        check_invoice_basis_vat(cursor, company_id, credit_date)
 
     cursor.execute(
         """
@@ -11507,6 +11749,11 @@ def post_supplier_payment(cursor, company_id, user_id, bill, bank, payment_date,
     if len(payable_lines) != 1:
         raise ValueError('The original bill needs one valid posting to an active payable account.')
 
+    recognition = prepare_cash_vat(
+        cursor, company_id, bill['journal_entry_id'], payment_date, 'input',
+        bill['amount'], bill['vat_amount'], amount
+    )
+
     prefix = f'JRN-{payment_date.year}-'
     cursor.execute(
         """
@@ -11528,15 +11775,22 @@ def post_supplier_payment(cursor, company_id, user_id, bill, bank, payment_date,
         (company_id, journal_number, reference, payment_date, description, user_id)
     )
     journal_id = cursor.lastrowid
+    payment_lines = [
+        (journal_id, payable_lines[0]['account_id'], description, amount, 0),
+        (journal_id, bank['account_id'], description, 0, amount),
+    ]
+    if recognition and recognition[2]:
+        debit, credit, vat = recognition
+        payment_lines.extend([
+            (journal_id, debit, description, vat, 0),
+            (journal_id, credit, description, 0, vat),
+        ])
     cursor.executemany(
         """
         INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
         VALUES (%s, %s, %s, %s, %s)
         """,
-        [
-            (journal_id, payable_lines[0]['account_id'], description, amount, 0),
-            (journal_id, bank['account_id'], description, 0, amount),
-        ]
+        payment_lines
     )
     cursor.execute(
         """
@@ -11555,6 +11809,11 @@ def post_supplier_payment(cursor, company_id, user_id, bill, bank, payment_date,
         """,
         (user_id, company_id, 'supplier_payment_posted', f'{description} posted as {journal_number}.')
     )
+    if recognition:
+        remember_cash_vat(
+            cursor, company_id, bill['journal_entry_id'], journal_id,
+            journal_id if recognition[2] else None, amount, recognition[2]
+        )
     return journal_number
 
 
@@ -11570,23 +11829,12 @@ def read_supplier_input_vat(form, gross):
     return vat
 
 
-def check_supplier_invoice_basis_vat(cursor, company_id, entry_date):
-    cursor.execute(
-        """
-        SELECT vat_registered, vat_method, effective_date
-        FROM company_vat_settings WHERE company_id = %s
-        FOR UPDATE
-        """,
-        (company_id,)
-    )
-    settings = cursor.fetchone()
-    if (not settings or settings['vat_registered'] != 'Yes'
-            or settings['vat_method'] != 'invoice_basis'
-            or (settings['effective_date'] and entry_date < settings['effective_date'])):
-        raise ValueError('Input VAT requires active invoice-basis VAT settings for this date.')
+def check_invoice_basis_vat(cursor, company_id, entry_date):
+    if read_vat_basis(cursor, company_id, entry_date) != 'invoice_basis':
+        raise ValueError('VAT credit notes currently require an invoice-basis document.')
 
 
-def post_supplier_bill(cursor, company_id, user_id, form):
+def post_supplier_bill(cursor, company_id, user_id, form, *, received_value=None):
     supplier_id = form.get('supplier_id', type=int)
     expense_id = form.get('expense_id', type=int)
     reference = form.get('invoice_reference', '').strip()
@@ -11618,8 +11866,9 @@ def post_supplier_bill(cursor, company_id, user_id, form):
         raise ValueError('This accounting period is locked. The bill was not posted.')
 
     vat = read_supplier_input_vat(form, amount)
-    if vat:
-        check_supplier_invoice_basis_vat(cursor, company_id, bill_date)
+    if received_value is not None and amount - vat != received_value:
+        raise ValueError('The bill total less eligible VAT must equal the goods receipt value.')
+    vat_account_id = document_vat_account(cursor, company_id, bill_date, 'input') if vat else None
 
     cursor.execute(
         """
@@ -11645,23 +11894,22 @@ def post_supplier_bill(cursor, company_id, user_id, form):
         """
         SELECT account_id, account_code, account_type FROM accounts
         WHERE company_id = %s AND account_status = 'active'
-          AND (account_id = %s OR account_code IN ('2000', '1300'))
+          AND (account_id = %s OR account_code = '2000')
         FOR UPDATE
         """,
         (company_id, expense_id)
     )
     accounts = cursor.fetchall()
-    if not any(row['account_id'] == expense_id and row['account_type'] == 'Expense' for row in accounts):
-        raise ValueError('Choose an active expense account for this company.')
+    posting_account = next((row for row in accounts if row['account_id'] == expense_id), {})
+    if received_value is None:
+        if posting_account.get('account_type') != 'Expense':
+            raise ValueError('Choose an active expense account for this company.')
+    elif posting_account.get('account_type') != 'Liability' or posting_account.get('account_code') != '2050':
+        raise ValueError('The bill requires an active goods received liability account 2050.')
     payable = next((row for row in accounts
                     if row['account_code'] == '2000' and row['account_type'] == 'Liability'), None)
     if not payable:
         raise ValueError('An active Accounts Payable liability account 2000 is required.')
-
-    input_vat = next((row for row in accounts
-                      if row['account_code'] == '1300' and row['account_type'] == 'Asset'), None)
-    if vat and not input_vat:
-        raise ValueError('An active VAT Input asset account 1300 is required.')
 
     prefix = f'JRN-{bill_date.year}-'
     cursor.execute(
@@ -11688,7 +11936,7 @@ def post_supplier_bill(cursor, company_id, user_id, form):
         (journal_id, payable['account_id'], description, 0, amount),
     ]
     if vat:
-        bill_lines.append((journal_id, input_vat['account_id'], description, vat, 0))
+        bill_lines.append((journal_id, vat_account_id, description, vat, 0))
 
     cursor.executemany(
         """
@@ -11829,20 +12077,7 @@ def post_sales_invoice(cursor, company_id, user_id, invoice_id):
     subtotal, vat, total = (invoice[key] for key in ('subtotal', 'vat_amount', 'total_amount'))
     if subtotal <= 0 or vat < 0 or total != subtotal + vat:
         raise ValueError('The invoice totals must be positive and balanced.')
-    if vat > 0:
-        cursor.execute(
-            """
-            SELECT vat_registered, vat_method, effective_date
-            FROM company_vat_settings WHERE company_id = %s
-            FOR UPDATE
-            """,
-            (company_id,)
-        )
-        settings = cursor.fetchone()
-        if (not settings or settings['vat_registered'] != 'Yes'
-                or settings['vat_method'] != 'invoice_basis'
-                or (settings['effective_date'] and invoice_date < settings['effective_date'])):
-            raise ValueError('VAT invoices require active invoice-basis VAT settings for this date.')
+    vat_account_id = document_vat_account(cursor, company_id, invoice_date, 'output') if vat else None
 
     control_account_id = invoice['control_account_id']
     cursor.execute(
@@ -11850,7 +12085,7 @@ def post_sales_invoice(cursor, company_id, user_id, invoice_id):
         SELECT account_id, account_code, account_type
         FROM accounts
         WHERE company_id = %s AND account_status = 'active'
-          AND (account_id = %s OR account_code IN ('4000', '2100'))
+          AND (account_id = %s OR account_code = '4000')
         FOR UPDATE
         """,
         (company_id, control_account_id)
@@ -11858,12 +12093,9 @@ def post_sales_invoice(cursor, company_id, user_id, invoice_id):
     accounts = cursor.fetchall()
     control = next((row for row in accounts if row['account_id'] == control_account_id), None)
     revenue = next((row for row in accounts if row['account_code'] == '4000'), None)
-    output_vat = next((row for row in accounts if row['account_code'] == '2100'), None)
     if (not control or control['account_type'] != 'Asset'
             or not revenue or revenue['account_type'] != 'Income'):
         raise ValueError('The customer needs an active receivables account and sales income account 4000.')
-    if vat > 0 and (not output_vat or output_vat['account_type'] != 'Liability'):
-        raise ValueError('VAT invoices require an active VAT Output liability account 2100.')
 
     prefix = f'JRN-{invoice_date.year}-'
     cursor.execute(
@@ -11893,7 +12125,7 @@ def post_sales_invoice(cursor, company_id, user_id, invoice_id):
         (journal_id, revenue['account_id'], description, 0, subtotal),
     ]
     if vat > 0:
-        lines.append((journal_id, output_vat['account_id'], description, 0, vat))
+        lines.append((journal_id, vat_account_id, description, 0, vat))
     cursor.executemany(
         """
         INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
@@ -12002,8 +12234,6 @@ def credit_sales_invoice(invoice_id):
                 credit_date=max(date.today(), invoice['invoice_date']).isoformat()
             )
 
-        if invoice['vat_amount'] != 0:
-            raise ValueError('This workflow currently supports invoices with no VAT amount.')
         date_text = request.form.get('credit_date', '')
         try:
             credit_date = date.fromisoformat(date_text)
@@ -12022,8 +12252,14 @@ def credit_sales_invoice(invoice_id):
         if not reference or len(reference) > 100 or not reason or len(reason) > 120:
             raise ValueError('Enter a reference of up to 100 characters and a reason of up to 120 characters.')
 
+        vat_text = request.form.get('vat_amount', '').strip() or '0'
+        if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?', vat_text):
+            raise ValueError('Enter a VAT amount with up to two decimal places.')
+        vat = Decimal(vat_text)
+        if vat >= amount or vat > invoice['vat_amount']:
+            raise ValueError('Credit VAT must be less than the gross credit and within the original invoice VAT.')
         credit_number = post_invoice_credit_note(
-            cursor, company_id, user_id, invoice, credit_date, amount, reference, reason
+            cursor, company_id, user_id, invoice, credit_date, amount, reference, reason, vat
         )
         connection.commit()
         flash(f'Credit note {credit_number} posted and applied to the invoice.', 'success')
@@ -12045,9 +12281,12 @@ def credit_sales_invoice(invoice_id):
 
 
 def post_invoice_credit_note(cursor, company_id, user_id, invoice, credit_date,
-                             amount, reference, reason):
+                             amount, reference, reason, vat):
     if accounting_period_is_locked(cursor, company_id, credit_date):
         raise ValueError('This accounting period is locked. The credit note was not posted.')
+
+    if invoice['vat_amount']:
+        check_invoice_basis_vat(cursor, company_id, credit_date)
 
     customer_id = invoice['customer_id']
     cursor.execute(
@@ -12064,7 +12303,7 @@ def post_invoice_credit_note(cursor, company_id, user_id, invoice, credit_date,
 
     cursor.execute(
         """
-        SELECT jl.account_id, jl.debit, jl.credit, a.account_type, a.account_status
+        SELECT jl.account_id, jl.debit, jl.credit, a.account_code, a.account_type, a.account_status
         FROM journal_lines AS jl
         INNER JOIN journal_entries AS je
             ON je.journal_entry_id = jl.journal_entry_id AND je.company_id = %s
@@ -12077,13 +12316,42 @@ def post_invoice_credit_note(cursor, company_id, user_id, invoice, credit_date,
     )
     lines = cursor.fetchall()
     gross = invoice['debit_amount']
+    original_vat = invoice['vat_amount']
     receivables = next((line for line in lines if line['account_type'] == 'Asset'
                         and line['debit'] == gross and line['credit'] == 0), None)
     revenue = next((line for line in lines if line['account_type'] == 'Income'
-                    and line['credit'] == gross and line['debit'] == 0), None)
-    if (len(lines) != 2 or not receivables or not revenue
+                    and line['credit'] == gross - original_vat and line['debit'] == 0), None)
+    output_vat = next((line for line in lines if line['account_type'] == 'Liability'
+                       and line['account_code'] == '2100'
+                       and line['credit'] == original_vat and line['debit'] == 0), None)
+    if (len(lines) != (3 if original_vat else 2) or not receivables or not revenue
+            or (original_vat and not output_vat)
             or any(line['account_status'] != 'active' for line in lines)):
-        raise ValueError('The invoice needs a valid two-line posting with active revenue and receivables accounts.')
+        raise ValueError('The invoice needs valid postings to active receivables, revenue and applicable VAT accounts.')
+
+    if original_vat:
+        cursor.execute(
+            """
+            SELECT COALESCE(SUM(ca.allocated_amount), 0) AS gross_credited,
+                   COALESCE(SUM((
+                       SELECT SUM(jl.debit - jl.credit) FROM journal_lines AS jl
+                       WHERE jl.journal_entry_id = ct.journal_entry_id AND jl.account_id = %s
+                   )), 0) AS vat_credited
+            FROM customer_allocations AS ca
+            INNER JOIN customer_transactions AS ct
+                ON ct.company_id = ca.company_id AND ct.customer_id = ca.customer_id
+               AND ct.customer_transaction_id = ca.payment_transaction_id
+            WHERE ca.company_id = %s AND ca.customer_id = %s
+              AND ca.invoice_transaction_id = %s AND ca.allocation_status = 'active'
+              AND ct.transaction_type = 'credit_note' AND ct.transaction_status = 'posted'
+            """,
+            (output_vat['account_id'], company_id, customer_id, invoice['customer_transaction_id'])
+        )
+        credited = cursor.fetchone()
+        if vat > original_vat - credited['vat_credited']:
+            raise ValueError('Credit VAT exceeds the VAT remaining on this invoice.')
+        if amount - vat > gross - original_vat - (credited['gross_credited'] - credited['vat_credited']):
+            raise ValueError('The credit excluding VAT exceeds the original invoice’s remaining net amount.')
 
     prefix = f'JRN-{credit_date.year}-'
     cursor.execute(
@@ -12108,15 +12376,18 @@ def post_invoice_credit_note(cursor, company_id, user_id, invoice, credit_date,
         (company_id, journal_number, reference, credit_date, description, user_id)
     )
     journal_id = cursor.lastrowid
+    credit_lines = [
+        (journal_id, revenue['account_id'], description, amount - vat, 0),
+        (journal_id, receivables['account_id'], description, 0, amount),
+    ]
+    if vat:
+        credit_lines.append((journal_id, output_vat['account_id'], description, vat, 0))
     cursor.executemany(
         """
         INSERT INTO journal_lines (journal_entry_id, account_id, line_description, debit, credit)
         VALUES (%s, %s, %s, %s, %s)
         """,
-        [
-            (journal_id, revenue['account_id'], description, amount, 0),
-            (journal_id, receivables['account_id'], description, 0, amount),
-        ]
+        credit_lines
     )
     cursor.execute(
         """
@@ -12469,6 +12740,11 @@ def create_sales_invoice():
 # ============================================================
 # RUN FLASK APPLICATION
 # ============================================================
+
+register_inventory(
+    app, get_db_connection, get_active_business_company, lock_accounting_company,
+    accounting_period_is_locked, post_supplier_bill, read_supplier_input_vat,
+)
 
 if __name__ == '__main__':
 

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My Details and Leave</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+{% macro fields(action) %}
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="company_id" value="{{ profile.company_id }}">
+    <input type="hidden" name="action" value="{{ action }}">
+{% endmacro %}
+<main class="page-container">
+    <header class="page-header">
+        <h1>My Details and Leave</h1>
+        <a class="back-button" href="{{ url_for('my_payslips') }}">My Payslips</a>
+    </header>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="message {{ category }}">{{ message }}</div>
+    {% endfor %}
+    {% if profiles|length > 1 %}
+    <nav aria-label="Employers">
+        {% for employer in profiles %}
+            <a href="{{ url_for('employee_self_service', company_id=employer.company_id) }}">{{ employer.company_name }}</a>
+        {% endfor %}
+    </nav>
+    {% endif %}
+    <section class="filter-card">
+        <h2>My Details</h2>
+        <p>{{ profile.company_name }} · {{ profile.employee_number }} · {{ profile.employee_name }}</p>
+        <p>Sign-in email {{ profile.email }}</p>
+        <form method="post" class="filter-form">
+            {{ fields('update_phone') }}
+            <div class="form-group">
+                <label for="phone_number">Contact number for your account</label>
+                <input id="phone_number" name="phone_number" type="tel" autocomplete="tel" maxlength="20" value="{{ profile.phone_number or '' }}">
+            </div>
+            <button type="submit" class="primary-button">Save Contact Number</button>
+        </form>
+    </section>
+    <section class="filter-card">
+        <h2>Request Leave</h2>
+        <form method="post" class="filter-form">
+            {{ fields('submit_leave') }}
+            <div class="form-group">
+                <label for="leave_type">Leave type</label>
+                <select name="leave_type" id="leave_type" required>
+                    {% for code, label in types.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="form-group"><label for="start_date">First day</label><input id="start_date" name="start_date" type="date" min="{{ profile.start_date }}" required></div>
+            <div class="form-group"><label for="end_date">Last day</label><input id="end_date" name="end_date" type="date" min="{{ profile.start_date }}" required></div>
+            <button type="submit" class="primary-button">Submit Leave Request</button>
+        </form>
+    </section>
+    <section class="ledger-section">
+        <h2>My Leave Requests</h2>
+        <p>Available annual leave <strong>{{ "{:,.2f}".format(annual_balance) }} days</strong></p>
+        <div class="table-container"><table>
+            <thead><tr><th scope="col">Type</th><th scope="col">Dates</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+            <tbody>
+            {% for row in requests %}
+                <tr>
+                    <th scope="row">{{ types[row.leave_type] }}</th>
+                    <td>{{ row.start_date }} to {{ row.end_date }}</td>
+                    <td>{{ row.request_status|capitalize }}</td>
+                    <td>{% if row.request_status == 'pending' %}
+                        <form method="post">
+                            {{ fields('cancel_leave') }}
+                            <input type="hidden" name="leave_id" value="{{ row.leave_id }}">
+                            <button type="submit">Cancel request</button>
+                        </form>
+                    {% endif %}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="4">No leave requests for this employer.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table></div>
+    </section>
+</main>
+</body>
+</html>

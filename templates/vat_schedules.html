@@ -21,7 +21,15 @@
                         <td>{{ row.entry_date }}</td><td>{{ row.source }}</td>
                         <td>{{ row.reference or '—' }}</td><td>{{ row.description or '—' }}</td>
                         <td class="amount">{{ "{:,.2f}".format(row.amount) }}</td>
-                        <td><a href="{{ url_for('view_journal', journal_entry_id=row.journal_entry_id) }}">{{ row.entry_number }}</a></td>
+                        <td>
+                            <a href="{{ url_for('view_journal', journal_entry_id=row.journal_entry_id) }}">{{ row.entry_number }}</a>
+                            {% if row.vat_document_journal_id %}
+                                · <a href="{{ url_for('view_journal', journal_entry_id=row.vat_document_journal_id) }}">Document</a>
+                            {% endif %}
+                            {% if row.vat_payment_journal_id and row.vat_payment_journal_id != row.journal_entry_id %}
+                                · <a href="{{ url_for('view_journal', journal_entry_id=row.vat_payment_journal_id) }}">Receipt</a>
+                            {% endif %}
+                        </td>
                     </tr>
                 {% else %}
                     <tr><td colspan="6">No entries in this period.</td></tr>
@@ -51,6 +59,7 @@
             {% if finalisation %}
                 <p>Finalised {{ finalisation.finalised_at }}</p>
                 <a class="primary-button" href="{{ url_for('vat201_review', draft_id=saved.draft_id, export='csv') }}">Download Review CSV</a>
+                <a class="back-button" href="{{ url_for('vat201_review', draft_id=saved.draft_id, export='pack') }}">Download VAT Preparation Pack</a>
             {% endif %}
             <p>{{ date_from }} to {{ date_to }} · Saved {{ saved.created_at }}</p>
             <a class="back-button" href="{{ url_for('vat201_review', date_from=date_from, date_to=date_to) }}">Open Live Worksheet</a>

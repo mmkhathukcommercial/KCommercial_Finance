@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Review Leave Requests</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+<main class="page-container">
+    <header class="page-header">
+        <div><p class="company-name">{{ company.trading_name or company.registered_name }}</p><h1>Review Leave Requests</h1></div>
+        {% if session.get('role') == 'Business Owner' %}
+        <a class="back-button" href="{{ url_for('payroll_drafts') }}">Back to Payroll</a>
+        {% endif %}
+    </header>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="message {{ category }}">{{ message }}</div>
+    {% endfor %}
+    <section class="filter-card">
+        <h2>Credit Annual Leave</h2>
+        <form method="post" class="filter-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="company_id" value="{{ company.company_id }}">
+            <input type="hidden" name="action" value="grant_leave">
+            <div class="form-group"><label for="credit_employee">Employee number</label><input id="credit_employee" name="employee_number" maxlength="30" required></div>
+            <div class="form-group"><label for="credit_days">Days to credit</label><input id="credit_days" type="number" name="credit_days" min="0.01" max="99999.99" step="0.01" required></div>
+            <div class="form-group"><label for="credit_reference">Reference</label><input id="credit_reference" name="credit_reference" maxlength="60" required></div>
+            <button class="primary-button" type="submit">Credit Days</button>
+        </form>
+    </section>
+    <section class="ledger-section">
+        <div class="table-container"><table>
+            <thead><tr><th scope="col">Employee</th><th scope="col">Type</th><th scope="col">Dates</th><th scope="col">Status</th><th scope="col">Decision</th></tr></thead>
+            <tbody>
+            {% for row in requests %}
+                <tr>
+                    <th scope="row">{{ row.employee_number }} · {{ row.employee_name }}</th>
+                    <td>{{ types[row.leave_type] }}</td>
+                    <td>{{ row.start_date }} to {{ row.end_date }}</td>
+                    <td>{{ row.request_status|capitalize }}{% if row.charged_days is not none %} · {{ row.charged_days }} days charged{% endif %}</td>
+                    <td>{% if row.request_status == 'pending' and row.requested_by_user_id != session.get('user_id') %}
+                        <form method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="company_id" value="{{ company.company_id }}">
+                            <input type="hidden" name="leave_id" value="{{ row.leave_id }}">
+                            {% if row.leave_type == 'annual' %}
+                                <label for="days-{{ row.leave_id }}">Chargeable days</label>
+                                <input id="days-{{ row.leave_id }}" name="charged_days" type="number" min="0.01" step="0.01" required>
+                            {% endif %}
+                            <button type="submit" name="decision" value="approved">Approve</button>
+                            <button type="submit" name="decision" value="declined" formnovalidate>Decline</button>
+                        </form>
+                    {% endif %}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="5">No leave requests for this company.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table></div>
+    </section>
+</main>
+</body>
+</html>

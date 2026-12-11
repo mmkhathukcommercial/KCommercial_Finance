@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Accept Employee Invitation</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+<main class="page-container">
+    <h1>Accept Employee Invitation</h1>
+    {% if error %}<p class="message error" role="alert">{{ error }}</p>{% endif %}
+    <p id="missing-invitation" hidden>Open the full invitation link from your email.</p>
+    <noscript><p>Enable JavaScript to open the invitation link.</p></noscript>
+    <form method="post" action="{{ url_for('accept_payroll_invitation') }}" class="filter-form" id="accept-invitation" hidden>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="token" id="invitation-token" value="{{ token|default('') }}">
+        <div class="form-group">
+            <label for="password">Create a password</label>
+            <input type="password" name="password" id="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        </div>
+        <div class="form-group">
+            <label for="confirm_password">Confirm your password</label>
+            <input type="password" name="confirm_password" id="confirm_password" autocomplete="new-password" required>
+        </div>
+        <button class="primary-button" type="submit">Accept Invitation</button>
+    </form>
+</main>
+<script>
+    const form = document.getElementById('accept-invitation');
+    const tokenField = document.getElementById('invitation-token');
+    const token = (tokenField.value || window.location.hash.slice(1)).trim();
+    const valid = token.length === 43 && !/[^A-Za-z0-9_-]/.test(token);
+
+    tokenField.value = valid ? token : '';
+    form.hidden = !valid;
+    form.querySelector('button[type="submit"]').disabled = !valid;
+    document.getElementById('missing-invitation').hidden = valid;
+</script>
+</body>
+</html>

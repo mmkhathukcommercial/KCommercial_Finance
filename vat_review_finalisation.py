@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+from zipfile import ZIP_DEFLATED, ZipFile
 from secrets import compare_digest
 
 from flask import Response, flash, redirect, url_for
@@ -109,7 +110,7 @@ def export_finalised_vat_review(company, saved, finalisation, schedules, workshe
     writer.writerow(['Output VAT on linked documents', worksheet['output_vat']])
     writer.writerow(['Output less input on linked documents', worksheet['document_difference']])
     writer.writerow([])
-    writer.writerow(['Account', 'Date', 'Source', 'Reference', 'Journal', 'Journal ID', 'VAT movement (R)', 'Review decision', 'Reason'])
+    writer.writerow(['Account', 'Date', 'Source', 'Reference', 'Journal', 'Journal ID', 'Document journal ID', 'Payment journal ID', 'VAT movement (R)', 'Review decision', 'Reason'])
     reasons = iter(finalisation['notes'])
     for code in ('1300', '2100'):
         schedule = schedules[code]
@@ -119,12 +120,39 @@ def export_finalised_vat_review(company, saved, finalisation, schedules, workshe
                 reason = next(reasons)['reason'] if other else ''
                 writer.writerow([
                     code, row['entry_date'], csv_text(row['source']), csv_text(row['reference']),
-                    csv_text(row['entry_number']), row['journal_entry_id'], row['amount'],
+                    csv_text(row['entry_number']), row['journal_entry_id'],
+                    row.get('vat_document_journal_id') or row['journal_entry_id'],
+                    row.get('vat_payment_journal_id') or '', row['amount'],
                     'Excluded after review' if other else 'Included', csv_text(reason)
                 ])
     return Response(
         buffer.getvalue().encode('utf-8-sig'),
         content_type='text/csv; charset=utf-8',
         headers={'Content-Disposition': f'attachment; filename="KCF_VAT_Review_{saved["draft_id"]}.csv"',
+                 'Cache-Control': 'private, no-store'}
+    )
+
+
+def export_vat_preparation_pack(company, saved, finalisation, schedules, worksheet):
+    detail = export_finalised_vat_review(company, saved, finalisation, schedules, worksheet)
+    summary = io.StringIO(newline='')
+    writer = csv.writer(summary)
+    writer.writerow(['KCF VAT preparation', 'Internal schedules for manual review'])
+    writer.writerow(['Company', csv_text(company['registered_name'])])
+    writer.writerow(['Draft', saved['draft_id']])
+    writer.writerow(['Period start', saved['period_start'], 'Period end', saved['period_end']])
+    writer.writerow(['Control account', 'Included VAT', 'Excluded movements', 'Total ledger movement'])
+    for code in ('1300', '2100'):
+        schedule = schedules[code]
+        writer.writerow([code, schedule['document_total'], schedule['other_total'],
+                         schedule['document_total'] + schedule['other_total']])
+    writer.writerow(['Output less input on included documents', worksheet['document_difference']])
+    archive = io.BytesIO()
+    with ZipFile(archive, 'w', compression=ZIP_DEFLATED) as output:
+        output.writestr('vat-control-reconciliation.csv', summary.getvalue().encode('utf-8-sig'))
+        output.writestr('vat-source-schedule-and-review.csv', detail.get_data())
+    return Response(
+        archive.getvalue(), content_type='application/zip',
+        headers={'Content-Disposition': f'attachment; filename="KCF_VAT_Preparation_{saved["draft_id"]}.zip"',
                  'Cache-Control': 'private, no-store'}
     )

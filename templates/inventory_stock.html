@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory &amp; Stock</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/generalLedger.css') }}">
+</head>
+<body>
+{% macro action_fields(action) %}
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="{{ action }}">
+{% endmacro %}
+{% macro item_picker(field_id) %}
+    <div class="form-group">
+        <label for="{{ field_id }}">Stock item</label>
+        <select id="{{ field_id }}" name="stock_item_id" required>
+            <option value="">Choose an item</option>
+            {% for item in items %}
+                <option value="{{ item.stock_item_id }}">{{ item.sku }} · {{ item.item_name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+{% endmacro %}
+{% macro journal_link(journal_id) %}
+    {% if journal_id %}<a href="{{ url_for('view_journal', journal_entry_id=journal_id) }}">View Journal</a>{% endif %}
+{% endmacro %}
+<main class="page-container">
+    <header class="page-header">
+        <div>
+            <p class="company-name">{{ company.trading_name or company.registered_name }}</p>
+            <h1>Inventory &amp; Stock</h1>
+        </div>
+        <a class="back-button" href="{{ url_for('business_owner_dashboard') }}">Back to Dashboard</a>
+    </header>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+        <div class="message {{ category }}" role="status">{{ message }}</div>
+    {% endfor %}
+
+    <section class="filter-card">
+        <h2>Add Stock Item</h2>
+        <form method="post" class="filter-form">
+            {{ action_fields('add_item') }}
+            <div class="form-group"><label for="sku">SKU</label><input id="sku" name="sku" maxlength="50" required></div>
+            <div class="form-group"><label for="item_name">Item name</label><input id="item_name" name="item_name" maxlength="150" required></div>
+            <button class="primary-button" type="submit">Add Item</button>
+        </form>
+    </section>
+
+    <section class="ledger-section">
+        <h2>Stock on Hand</h2>
+        <p>Total stock value R{{ "{:,.2f}".format(total_value) }}</p>
+        <div class="table-container">
+            <table>
+                <thead><tr><th scope="col">SKU</th><th scope="col">Item</th><th scope="col">Units on hand</th><th scope="col">Value (R)</th></tr></thead>
+                <tbody>
+                    {% for item in items %}
+                        <tr><th scope="row">{{ item.sku }}</th><td>{{ item.item_name }}</td><td>{{ item.quantity|int }}</td><td>{{ "{:,.2f}".format(item.value) }}</td></tr>
+                    {% else %}
+                        <tr><td colspan="4">Add your first stock item to begin.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="filter-card" id="purchase-orders">
+        <h2>Create Purchase Order</h2>
+        {% if items and suppliers %}
+            <form method="post" class="filter-form">
+                {{ action_fields('create_order') }}
+                <div class="form-group"><label for="order_reference">Order reference</label><input id="order_reference" name="order_reference" maxlength="50" required></div>
+                <div class="form-group"><label for="order_date">Order date</label><input id="order_date" name="order_date" type="date" value="{{ today }}" required></div>
+                <div class="form-group">
+                    <label for="supplier_id">Supplier</label>
+                    <select id="supplier_id" name="supplier_id" required>
+                        <option value="">Choose a supplier</option>
+                        {% for supplier in suppliers %}
+                            <option value="{{ supplier.supplier_id }}">{{ supplier.supplier_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {{ item_picker('order_item') }}
+                <div class="form-group"><label for="quantity">Units</label><input id="quantity" name="quantity" type="number" min="1" max="1000000" step="1" required></div>
+                <div class="form-group"><label for="unit_cost">Unit cost before recoverable VAT (R)</label><input id="unit_cost" name="unit_cost" type="number" min="0.01" step="0.01" required></div>
+                <button class="primary-button" type="submit">Create Order</button>
+            </form>
+        {% else %}
+            <p>Add a stock item and <a href="{{ url_for('supplier_accounts', _anchor='suppliers') }}">an active supplier</a> first.</p>
+        {% endif %}
+    </section>
+
+    <section class="ledger-section">
+        <h2>Purchase Orders</h2>
+        {% for order in orders %}
+            <details>
+                {% set key = order.purchase_order_id %}
+                {% set remaining = order.quantity - order.received_quantity %}
+                <summary>{{ order.order_reference }} · {{ order.supplier_name }} · {{ order.sku }} · {{ order.received_quantity|int }} of {{ order.quantity }} units received after returns · {{ 'Billed' if order.supplier_bill_id else 'Open' }}</summary>
+                {% if order.supplier_bill_id %}
+                    <p>Supplier bill {{ journal_link(order.bill_journal_id) }}</p>
+                {% else %}
+                    {% for action, heading, limit in [('receive', 'Receive Goods', remaining), ('return', 'Return Goods to Supplier', order.received_quantity)] %}
+                        {% if limit > 0 %}
+                            <h3>{{ heading }}</h3>
+                            <form method="post" class="filter-form">
+                                {{ action_fields(action) }}
+                                <input type="hidden" name="purchase_order_id" value="{{ key }}">
+                                <div class="form-group"><label for="reference-{{ action }}-{{ key }}">Movement reference</label><input id="reference-{{ action }}-{{ key }}" name="operation_reference" maxlength="50" required></div>
+                                <div class="form-group"><label for="date-{{ action }}-{{ key }}">Movement date</label><input id="date-{{ action }}-{{ key }}" name="movement_date" type="date" value="{{ today }}" required></div>
+                                <div class="form-group"><label for="units-{{ action }}-{{ key }}">Units</label><input id="units-{{ action }}-{{ key }}" name="movement_quantity" type="number" min="1" max="{{ limit|int }}" step="1" required></div>
+                                <button class="primary-button" type="submit">{{ heading }}</button>
+                            </form>
+                        {% endif %}
+                    {% endfor %}
+                    {% if order.received_quantity > 0 %}
+                        <h3>Match Supplier Bill</h3>
+                        <p>Net goods received value R{{ "{:,.2f}".format(order.received_value) }}.</p>
+                    <form method="post" class="filter-form">
+                        {{ action_fields('match_bill') }}
+                        <input type="hidden" name="purchase_order_id" value="{{ order.purchase_order_id }}">
+                        <div class="form-group"><label for="ref-{{ key }}">Supplier invoice reference</label><input id="ref-{{ key }}" name="invoice_reference" maxlength="100" required></div>
+                        <div class="form-group"><label for="desc-{{ key }}">Description</label><input id="desc-{{ key }}" name="description" maxlength="255" required></div>
+                        <div class="form-group"><label for="bill-date-{{ key }}">Bill date</label><input id="bill-date-{{ key }}" name="bill_date" type="date" value="{{ today }}" required></div>
+                        <div class="form-group"><label for="bill-due-{{ key }}">Due date</label><input id="bill-due-{{ key }}" name="due_date" type="date"></div>
+                        <div class="form-group"><label for="bill-gross-{{ key }}">Total including VAT (R)</label><input id="bill-gross-{{ key }}" name="amount" type="number" min="0.01" step="0.01" value="{{ order.received_value }}" required></div>
+                        <div class="form-group"><label for="bill-vat-{{ key }}">Eligible input VAT (R)</label><input id="bill-vat-{{ key }}" name="vat_amount" type="number" min="0" step="0.01" value="0.00"></div>
+                        <label><input type="checkbox" name="vat_document_confirmed" value="1"> I checked the supplier document and eligible VAT amount.</label>
+                        <label><input type="checkbox" name="confirm_price_adjustment" value="1"> Apply the difference between the bill net total and receipt value to inventory.</label>
+                        {% if remaining > 0 %}
+                            <label><input type="checkbox" name="close_partial_order" value="1" required> Close the order and cancel the remaining {{ remaining }} units.</label>
+                        {% endif %}
+                        <button class="primary-button" type="submit">Post Matched Bill and Close Order</button>
+                    </form>
+                    {% endif %}
+                {% endif %}
+            </details>
+        {% else %}
+            <p>No purchase orders yet.</p>
+        {% endfor %}
+    </section>
+
+    <section class="filter-card">
+        <h2>Issue Stock for a Posted Sale</h2>
+        <p>Select an invoice line and its stock item. The invoice line’s full quantity is issued at weighted average cost.</p>
+        {% if items and sales_lines %}
+            <form method="post" class="filter-form">
+                {{ action_fields('issue') }}
+                <div class="form-group">
+                    <label for="sales_invoice_line_id">Sales invoice line</label>
+                    <select id="sales_invoice_line_id" name="sales_invoice_line_id" required>
+                        <option value="">Choose a posted sales line</option>
+                        {% for line in sales_lines %}
+                            <option value="{{ line.sales_invoice_line_id }}">{{ line.invoice_number }} · {{ line.line_description }} · {{ line.quantity|int }} units</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {{ item_picker('issue_item') }}
+                <button class="primary-button" type="submit">Post Stock Issue</button>
+            </form>
+        {% else %}
+            <p>Post a stock sale invoice with a whole-unit quantity to record its stock issue here.</p>
+        {% endif %}
+    </section>
+
+    <section class="ledger-section">
+        <h2>Stock Movements</h2>
+        <div class="table-container">
+            <table>
+                <thead><tr><th scope="col">Date</th><th scope="col">SKU</th><th scope="col">Source</th><th scope="col">Units</th><th scope="col">Value change (R)</th><th scope="col">Journal</th></tr></thead>
+                <tbody>
+                    {% for move in movements %}
+                        <tr><td>{{ move.movement_date }}</td><td>{{ move.sku }}</td><th scope="row">{{ move.source_reference }}{% if move.operation_reference %} · {{ move.operation_reference }}{% endif %}</th><td>{{ move.quantity_change }}</td><td>{{ "{:,.2f}".format(move.value_change) }}</td><td>{{ journal_link(move.journal_entry_id) }}</td></tr>
+                    {% else %}
+                        <tr><td colspan="6">No stock movements yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>
